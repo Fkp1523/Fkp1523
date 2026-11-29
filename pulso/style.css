@@ -72,7 +72,7 @@ p:empty,[hidden]{display:none!important}
 .hero .timer button.primary{border-color:#d9ff91;color:#e2ffaf}
 .hero .timer button:hover:not(:disabled){border-color:var(--lime)}
 .hero .dial{background:none}
-.hero .dial::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(color-mix(in srgb,var(--accent) 82%,transparent) var(--progress),#9caaa859 0);mask:radial-gradient(farthest-side,transparent calc(100% - 6px),#000 calc(100% - 5px));pointer-events:none}
+.hero .dial::before{content:"";opacity:var(--ring-opacity,1);position:absolute;inset:0;border-radius:50%;background:conic-gradient(color-mix(in srgb,var(--accent) 82%,transparent) var(--progress),#9caaa859 0);mask:radial-gradient(farthest-side,transparent calc(100% - 6px),#000 calc(100% - 5px));pointer-events:none}
 .hero .face{background:transparent}
 .hero #time,.hero #phase,.hero #round{text-shadow:0 1px 5px #000}
 .hero #round{color:#e4ebe5}
@@ -87,4 +87,5 @@ p:empty,[hidden]{display:none!important}
 .recording-controls{margin-top:10px}
 #recordMusicChoose{margin-top:8px}
 #recordingPlayback{display:block;width:100%;max-height:420px;margin-top:12px;border-radius:14px;background:#0d100e}
+
 

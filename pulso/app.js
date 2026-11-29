@@ -16,6 +16,8 @@ let running = false;
 let anchor = 0;
 let audioContext;
 let displayedTime = "";
+let ringOpacity = 1;
+const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 let musicBus;
 let musicSource;
 let playerVersion = 0;
@@ -50,6 +52,9 @@ function render(now = performance.now()) {
   byId("time").textContent = time;
   byId("round").textContent = series;
   byId("dial").style.setProperty("--progress", progress + "%");
+  const finalRest = running && phase === "Descanso" && value > 0 && value <= 5000;
+  ringOpacity = finalRest && !reducedMotion?.matches ? 0.64 + 0.36 * Math.cos(value / 1000 * 2 * Math.PI) : 1;
+  byId("dial").style.setProperty("--ring-opacity", ringOpacity);
   byId("dial").classList.toggle("rest", phase === "Descanso");
   byId("start").textContent = running ? "Pausar" : phase === "Concluído" ? "Recomeçar" : remaining === (mode === "interval" ? config[0] * 1000 : 0) && phase !== "Descanso" && round === 1 ? "Iniciar" : "Continuar";
   byId("skip").disabled = phase === "Concluído";
@@ -253,7 +258,9 @@ function startRecording() {
     context.stroke();
     context.strokeStyle = phase === "Descanso" ? "#69e4ee" : "#c8fc59";
     context.lineWidth = Math.max(2, radius * 0.065);
+    context.globalAlpha = ringOpacity;
     context.stroke();
+    context.globalAlpha = 1;
     context.font = "bold " + Math.round(radius * 0.48) + "px sans-serif";
     context.textBaseline = "middle";
     context.textAlign = "center";
@@ -613,5 +620,6 @@ byId("background").onchange = event => {
 };
 reset();
 cameraButtons();
+
 
 
