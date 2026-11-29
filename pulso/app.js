@@ -1,0 +1,528 @@
+"use strict";
+
+const byId = id => document.getElementById(id);
+const inputs = ["work", "rest", "series"].map(byId);
+const video = byId("video");
+const training = byId("training");
+const status = byId("cameraStatus");
+const native = window.PulsoAndroid;
+const nativeToken = document.querySelector('meta[name="pulso-bridge"]')?.content;
+let config = [30, 10, 4];
+let mode = "interval";
+let phase = "Treino";
+let round = 1;
+let remaining = 30000;
+let running = false;
+let anchor = 0;
+let audioContext;
+let displayedTime = "";
+let musicBus;
+let musicSource;
+let stream;
+let recorder;
+let restartTake = false;
+let facing = "user";
+let recordingFrame = 0;
+let downloadURL;
+let backgroundURL;
+let musicURL;
+
+function format(seconds) {
+  const pad = n => String(n).padStart(2, "0");
+  const hours = Math.floor(seconds / 3600);
+  const minutes = hours ? Math.floor(seconds / 60) % 60 : Math.floor(seconds / 60);
+  return (hours ? pad(hours) + ":" : "") + pad(minutes) + ":" + pad(seconds % 60);
+}
+
+function render(now = performance.now()) {
+  const elapsed = running ? Math.max(0, now - anchor) : 0;
+  const value = mode === "interval" ? Math.max(0, remaining - elapsed) : remaining + elapsed;
+  const seconds = mode === "interval" ? Math.ceil(value / 1000) : Math.floor(value / 1000);
+  const duration = config[phase === "Descanso" ? 1 : 0] * 1000;
+  const progress = mode === "interval" ? 100 * value / Math.max(1, duration) : 100 * (value % 60000) / 60000;
+  const series = mode === "interval" ? "Série " + round + " de " + config[2] : "";
+  const time = format(seconds);
+  if (byId("phase").textContent !== phase) byId("phase").textContent = phase;
+  byId("time").textContent = time;
+  byId("round").textContent = series;
+  byId("dial").style.setProperty("--progress", progress + "%");
+  byId("dial").classList.toggle("rest", phase === "Descanso");
+  byId("start").textContent = running ? "Pausar" : phase === "Concluído" ? "Recomeçar" : remaining === (mode === "interval" ? config[0] * 1000 : 0) && phase !== "Descanso" && round === 1 ? "Iniciar" : "Continuar";
+  byId("skip").disabled = phase === "Concluído";
+  displayedTime = time;
+}
+
+function signal() {
+  if (!byId("beep").checked || audioContext?.state !== "running") return;
+  const oscillator = audioContext.createOscillator();
+  const volume = audioContext.createGain();
+  const now = audioContext.currentTime;
+  oscillator.frequency.value = phase === "Descanso" ? 510 : 820;
+  volume.gain.setValueAtTime(0.18, now);
+  volume.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+  oscillator.connect(volume).connect(audioContext.destination);
+  oscillator.start(now);
+  oscillator.stop(now + 0.25);
+}
+
+function advance() {
+  if (phase === "Treino" && round === config[2]) {
+    phase = "Concluído";
+    remaining = 0;
+    running = false;
+  } else if (phase === "Treino" && config[1] > 0) {
+    phase = "Descanso";
+    remaining = config[1] * 1000;
+  } else {
+    round++;
+    phase = "Treino";
+    remaining = config[0] * 1000;
+  }
+}
+
+function update(now) {
+  let changed = false;
+  while (mode === "interval" && running && now - anchor >= remaining) {
+    anchor += remaining;
+    advance();
+    changed = true;
+  }
+  if (changed) signal();
+  render(now);
+}
+
+function reset() {
+  running = false;
+  round = 1;
+  phase = mode === "interval" ? "Treino" : "Cronômetro";
+  remaining = mode === "interval" ? config[0] * 1000 : 0;
+  inputs.forEach(input => input.disabled = false);
+  render();
+}
+
+function readConfig(report) {
+  const invalid = inputs.find(input => !input.validity.valid);
+  if (invalid) {
+    if (report) invalid.reportValidity();
+    return false;
+  }
+  config = inputs.map(input => input.valueAsNumber);
+  return true;
+}
+
+byId("start").onclick = () => {
+  const wasRunning = running;
+  const now = performance.now();
+  update(now);
+  if (wasRunning) {
+    if (running) remaining += (mode === "interval" ? -1 : 1) * (now - anchor);
+    running = false;
+  } else {
+    if (mode === "interval" && !readConfig(true)) return;
+    if (phase === "Concluído") reset();
+    if (byId("beep").checked && window.AudioContext) {
+      audioContext ||= new AudioContext();
+      audioContext.resume().catch(() => {});
+    }
+    anchor = now;
+    running = true;
+    inputs.forEach(input => input.disabled = true);
+  }
+  render(now);
+};
+byId("reset").onclick = reset;
+byId("skip").onclick = () => {
+  update(performance.now());
+  if (!readConfig(true) || phase === "Concluído") return;
+  advance();
+  anchor = performance.now();
+  inputs.forEach(input => input.disabled = true);
+  signal();
+  render();
+};
+inputs.forEach(input => input.oninput = () => { if (readConfig(false)) reset(); });
+for (const name of ["interval", "stopwatch"]) {
+  byId(name).onclick = () => {
+    if (name === mode) return;
+    mode = name;
+    byId("interval").setAttribute("aria-pressed", mode === "interval");
+    byId("stopwatch").setAttribute("aria-pressed", mode === "stopwatch");
+    byId("settings").hidden = byId("skip").hidden = mode === "stopwatch";
+    reset();
+  };
+}
+setInterval(() => { if (running) update(performance.now()); }, 40);
+
+function releaseCamera() {
+  stream?.getTracks().forEach(track => track.stop());
+  stream = undefined;
+  video.srcObject = null;
+  video.hidden = true;
+  training.classList.remove("camera-live");
+}
+
+function cameraButtons(busy = false) {
+  const recording = Boolean(recorder);
+  byId("camera").disabled = busy || recording;
+  byId("camera").textContent = stream ? "Desligar câmera" : "Ligar câmera";
+  byId("flip").disabled = busy || recording || !stream;
+  byId("mic").disabled = busy || recording;
+  byId("record").disabled = busy || recording || !stream || !window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream;
+  for (const id of ["pauseRecording", "restartRecording", "stopRecording"]) {
+    byId(id).disabled = busy || !recording || recorder.state === "inactive";
+  }
+  byId("pauseRecording").textContent = recorder?.state === "paused" ? "Continuar" : "Pausar";
+}
+
+async function openCamera(direction, exact = false) {
+  cameraButtons(true);
+  status.textContent = "";
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error("Abra em localhost ou HTTPS para habilitar a câmera.");
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {facingMode: exact ? {exact: direction} : {ideal: direction}, width: {ideal: 1280}, height: {ideal: 720}},
+      audio: byId("mic").checked
+    });
+    facing = stream.getVideoTracks()[0].getSettings().facingMode || direction;
+    video.srcObject = stream;
+    await video.play();
+    video.hidden = false;
+    training.classList.add("camera-live");
+    if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) status.textContent = "Este navegador permite a prévia, mas não oferece gravação de vídeo neste app.";
+  } catch (error) {
+    releaseCamera();
+    status.textContent = error.name === "NotAllowedError" ? "Autorize a câmera e, se selecionado, o microfone no navegador." :
+      ["NotFoundError", "OverconstrainedError"].includes(error.name) ? "A câmera ou o microfone solicitado não está disponível." :
+      "Não foi possível abrir a câmera. " + error.message;
+  }
+  cameraButtons();
+}
+
+byId("camera").onclick = () => {
+  if (stream) {
+    releaseCamera();
+    cameraButtons();
+    status.textContent = "";
+  } else {
+    openCamera(facing);
+  }
+};
+byId("flip").onclick = async () => {
+  const previous = facing;
+  releaseCamera();
+  await openCamera(previous === "user" ? "environment" : "user", true);
+  if (!stream) {
+    await openCamera(previous);
+    if (stream) status.textContent = "A outra câmera não está disponível.";
+  }
+};
+byId("mic").onchange = () => {
+  if (!stream) return;
+  releaseCamera();
+  openCamera(facing);
+};
+
+function startRecording() {
+  if (recorder || !stream) return;
+  if (!video.videoWidth) {
+    status.textContent = "Aguarde a imagem da câmera aparecer.";
+    return;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const context = canvas.getContext("2d", {alpha: false});
+  let capture;
+  let audioMix;
+  let microphone;
+  function draw() {
+    update(performance.now());
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const radius = Math.min(canvas.width, canvas.height) * 0.108;
+    const x = canvas.width - radius * 1.3;
+    const y = radius * 1.3;
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.strokeStyle = "#111512";
+    context.lineWidth = Math.max(4, radius * 0.12);
+    context.stroke();
+    context.strokeStyle = phase === "Descanso" ? "#69e4ee" : "#c8fc59";
+    context.lineWidth = Math.max(2, radius * 0.065);
+    context.stroke();
+    context.font = "bold " + Math.round(radius * 0.48) + "px sans-serif";
+    context.textBaseline = "middle";
+    context.textAlign = "center";
+    context.strokeStyle = "#111512";
+    context.lineWidth = Math.max(2, radius * 0.05);
+    context.strokeText(displayedTime, x, y, radius * 1.68);
+    context.fillStyle = "#fff";
+    context.fillText(displayedTime, x, y, radius * 1.68);
+  }
+  function cleanup() {
+    clearInterval(recordingFrame);
+    capture?.getVideoTracks().forEach(track => track.stop());
+    if (audioMix) {
+      musicBus.disconnect(audioMix);
+      microphone?.disconnect();
+      audioMix.stream.getTracks().forEach(track => track.stop());
+    }
+    recorder = undefined;
+    cameraButtons();
+  }
+  try {
+    draw();
+    capture = canvas.captureStream(30);
+    const micTracks = stream.getAudioTracks();
+    if (window.AudioContext) {
+      setupMusicBus();
+      audioContext.resume().catch(() => {});
+      audioMix = audioContext.createMediaStreamDestination();
+      musicBus.connect(audioMix);
+      if (micTracks.length) {
+        microphone = audioContext.createMediaStreamSource(new MediaStream(micTracks));
+        microphone.connect(audioMix);
+      }
+      audioMix.stream.getAudioTracks().forEach(track => capture.addTrack(track));
+    } else {
+      micTracks.forEach(track => capture.addTrack(track));
+    }
+    const type = ["video/webm;codecs=vp8,opus", "video/webm", "video/mp4"].find(candidate => MediaRecorder.isTypeSupported(candidate));
+    const session = new MediaRecorder(capture, type ? {mimeType: type} : undefined);
+    const chunks = [];
+    let failed = false;
+    session.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+    session.onerror = () => { failed = true; status.textContent = "A gravação foi interrompida."; };
+    session.onstop = async () => {
+      cleanup();
+      if (restartTake) {
+        restartTake = false;
+        startRecording();
+        return;
+      }
+      if (failed || !chunks.length) {
+        status.textContent = "Não foi possível salvar a gravação.";
+        return;
+      }
+      const mimeType = session.mimeType || chunks[0].type || "video/webm";
+      if (native) {
+        cameraButtons(true);
+        status.textContent = "Salvando gravação…";
+        try {
+          if (!native.begin(nativeToken, mimeType.includes("mp4"))) throw new Error();
+          const blob = new Blob(chunks);
+          for (let offset = 0; offset < blob.size; offset += 196608) {
+            const bytes = new Uint8Array(await blob.slice(offset, offset + 196608).arrayBuffer());
+            let binary = "";
+            for (const byte of bytes) binary += String.fromCharCode(byte);
+            if (!native.append(nativeToken, btoa(binary))) throw new Error();
+          }
+          if (!native.finish(nativeToken)) throw new Error();
+          status.textContent = "Vídeo salvo na galeria, na pasta Pulso.";
+        } catch {
+          native.abort(nativeToken);
+          status.textContent = "Não foi possível salvar o vídeo na galeria.";
+        } finally {
+          cameraButtons();
+        }
+        return;
+      }
+      if (downloadURL) URL.revokeObjectURL(downloadURL);
+      downloadURL = URL.createObjectURL(new Blob(chunks, {type: mimeType}));
+      const download = byId("download");
+      download.href = downloadURL;
+      download.download = "pulso-treino." + (mimeType.includes("mp4") ? "mp4" : "webm");
+      download.hidden = false;
+      status.textContent = "Gravação pronta para baixar.";
+    };
+    session.start(1000);
+    recorder = session;
+    recordingFrame = setInterval(draw, 1000 / 30);
+    cameraButtons();
+    status.textContent = "Gravando. Mantenha esta aba visível.";
+  } catch (error) {
+    cleanup();
+    status.textContent = "Não foi possível iniciar a gravação. " + error.message;
+  }
+}
+
+byId("record").onclick = startRecording;
+byId("pauseRecording").onclick = () => {
+  if (recorder?.state === "recording") {
+    recorder.pause();
+    status.textContent = "Gravação pausada.";
+  } else if (recorder?.state === "paused") {
+    recorder.resume();
+    status.textContent = "Gravando.";
+  }
+  cameraButtons();
+};
+byId("restartRecording").onclick = () => stopRecording(true);
+byId("stopRecording").onclick = () => stopRecording(false);
+
+function stopRecording(restart) {
+  if (!recorder || recorder.state === "inactive") return;
+  restartTake = restart;
+  recorder.stop();
+  cameraButtons(true);
+}
+
+function setupMusicBus() {
+  audioContext ||= new AudioContext();
+  if (!musicBus) {
+    musicBus = audioContext.createGain();
+    musicBus.connect(audioContext.destination);
+  }
+}
+
+function addAudio(url, remote = false) {
+  const audio = document.createElement("audio");
+  audio.controls = true;
+  const canMix = Boolean(window.AudioContext);
+  if (remote && canMix) audio.crossOrigin = "anonymous";
+  audio.src = url;
+  byId("player").append(audio);
+  if (canMix) {
+    setupMusicBus();
+    musicSource = audioContext.createMediaElementSource(audio);
+    musicSource.connect(musicBus);
+    audio.addEventListener("play", () => audioContext.resume().catch(() => {}));
+  }
+  audio.onerror = () => {
+    if (!audio.isConnected) return;
+    if (remote && canMix) {
+      musicSource.disconnect();
+      musicSource = undefined;
+      const fallback = document.createElement("audio");
+      fallback.controls = true;
+      fallback.src = url;
+      fallback.onerror = () => { byId("musicStatus").textContent = "O arquivo de áudio não pôde ser reproduzido."; };
+      audio.replaceWith(fallback);
+      byId("musicStatus").textContent = "Este link pode tocar, mas o servidor pode impedir a inclusão do áudio na gravação.";
+      return;
+    }
+    byId("musicStatus").textContent = "O arquivo de áudio não pôde ser reproduzido.";
+  };
+  return audio;
+}
+
+function clearPlayer() {
+  byId("player").querySelector("audio")?.pause();
+  musicSource?.disconnect();
+  musicSource = undefined;
+  byId("player").replaceChildren();
+  byId("musicStatus").textContent = "";
+  if (musicURL) URL.revokeObjectURL(musicURL);
+  musicURL = undefined;
+}
+
+async function downloadAudio(url, button) {
+  const message = byId("musicStatus");
+  button.disabled = true;
+  try {
+    if (native) {
+      if (!native.downloadAudio(nativeToken, url.href)) throw new Error();
+      message.textContent = "Download iniciado. Acompanhe na área de notificações.";
+      return;
+    }
+    const response = await fetch(url.href, {credentials: "omit"});
+    if (!response.ok) throw new Error();
+    const blob = await response.blob();
+    if (!blob.size) throw new Error();
+    const temporary = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = temporary;
+    link.download = url.pathname.split("/").pop();
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(temporary), 60000);
+    message.textContent = "Download iniciado.";
+  } catch {
+    message.textContent = "Não foi possível baixar. Verifique se o link permite download direto.";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+byId("music").onsubmit = event => {
+  event.preventDefault();
+  const input = byId("link");
+  const url = new URL(input.value);
+  if (!["https:", "http:"].includes(url.protocol)) {
+    input.setCustomValidity("Use um link que comece com https:// ou http://.");
+    input.reportValidity();
+    return;
+  }
+  clearPlayer();
+  const player = byId("player");
+  const host = url.hostname.replace(/^(www|m)\./, "");
+  let source;
+  let youtube = false;
+  if (["youtube.com", "youtu.be", "music.youtube.com"].includes(host)) {
+    const id = host === "youtu.be" ? url.pathname.split("/")[1] :
+      url.searchParams.get("v") || url.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]+)/)?.[1];
+    const list = url.searchParams.get("list");
+    if (/^[\w-]{11}$/.test(id || "")) {
+      source = "https://www.youtube-nocookie.com/embed/" + id;
+    } else if (/^[\w-]+$/.test(list || "")) {
+      source = "https://www.youtube-nocookie.com/embed/videoseries?list=" + list;
+    }
+    youtube = Boolean(source);
+  }
+  if (host === "open.spotify.com") {
+    const match = url.pathname.match(/^\/(?:intl-[a-z-]+\/)?(track|playlist|album|episode|show)\/([a-zA-Z0-9]+)\/?$/);
+    if (match) source = "https://open.spotify.com/embed/" + match[1] + "/" + match[2];
+  }
+  if (source) {
+    const frame = document.createElement("iframe");
+    frame.src = source;
+    frame.title = youtube ? "YouTube" : "Spotify";
+    if (!youtube) frame.height = 152;
+    if (youtube) {
+      frame.className = "youtube";
+      frame.referrerPolicy = "strict-origin-when-cross-origin";
+      frame.src += (source.includes("?") ? "&" : "?") + "playsinline=1";
+
+    }
+    frame.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
+    frame.allowFullscreen = true;
+    player.append(frame);
+    byId("musicStatus").textContent = "O áudio deste player não é incluído diretamente na gravação. Use um arquivo de áudio para gravar a música.";
+  } else if (/\.(mp3|ogg|wav|m4a|aac|flac)$/i.test(url.pathname) && (!native || url.protocol === "https:")) {
+    addAudio(url.href, true);
+    const download = document.createElement("button");
+    download.type = "button";
+    download.textContent = "Baixar áudio";
+    download.onclick = () => downloadAudio(url, download);
+    player.append(download);
+  }
+  if (!player.childElementCount) byId("musicStatus").textContent = "Este link abre na plataforma de origem.";
+  const link = document.createElement("a");
+  link.className = "file";
+  link.href = url.href;
+  if (!native) link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = "Abrir na plataforma";
+  player.append(link);
+};
+byId("link").oninput = event => event.target.setCustomValidity("");
+byId("audioFile").onchange = event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  clearPlayer();
+  musicURL = URL.createObjectURL(file);
+  addAudio(musicURL).play().catch(() => {});
+};
+byId("background").onchange = event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  if (backgroundURL) URL.revokeObjectURL(backgroundURL);
+  backgroundURL = URL.createObjectURL(file);
+  document.body.style.setProperty("--photo", "url(" + backgroundURL + ")");
+};
+reset();
+
+
+
+
+
+
+

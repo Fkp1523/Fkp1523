@@ -1,0 +1,7 @@
+*.apk
+*.idsig
+*.p12
+*.jks
+*.keystore
+*.dpapi
+.env

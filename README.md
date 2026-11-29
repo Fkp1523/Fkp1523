@@ -37,6 +37,10 @@ Sou um desenvolvedor focado em criar soluções eficientes e bem estruturadas. T
   - 📱 [Baixar instalador para Android](https://github.com/Fkp1523/Fkp1523/raw/refs/heads/main/meu-financeiro/downloads/Meu-Financeiro-Android.apk)
   - 📖 [Configuração e uso](https://github.com/Fkp1523/Fkp1523/blob/main/meu-financeiro/README.md)
 
+
+* **Pulso:** Timer de treino com séries, cronômetro e gravação pela câmera. A versão Android salva vídeos com o contador e áudio compatível.
+  - 💻 [Ver o código do Pulso](./pulso)
+
 ---
 
 ### 📫 Como me encontrar
