@@ -87,3 +87,4 @@ p:empty,[hidden]{display:none!important}
 .side p,.side .check{color:#e1ebe3}
 .recording-controls{margin-top:10px}
 #recordMusicChoose{margin-top:8px}
+#recordingPlayback{display:block;width:100%;max-height:420px;margin-top:12px;border-radius:14px;background:#0d100e}

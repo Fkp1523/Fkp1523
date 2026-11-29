@@ -228,6 +228,37 @@ public final class MainActivity extends Activity {
             catch (IOException | RuntimeException error) { clear(); return false; }
         }
 
+        private Uri lastRecording() {
+            String uri = getPreferences(MODE_PRIVATE).getString("lastRecording", "");
+            return uri.isEmpty() ? null : Uri.parse(uri);
+        }
+
+        @JavascriptInterface public boolean hasRecording(String token) {
+            if (!bridgeToken.equals(token)) return false;
+            Uri uri = lastRecording();
+            if (uri == null) return false;
+            try (ParcelFileDescriptor file = getContentResolver().openFileDescriptor(uri, "r")) {
+                return file != null;
+            } catch (IOException | RuntimeException error) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface public boolean openRecording(String token) {
+            if (!hasRecording(token)) return false;
+            Uri uri = lastRecording();
+            try {
+                String mime = getContentResolver().getType(uri);
+                Intent player = new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, mime == null ? "video/*" : mime)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(player);
+                return true;
+            } catch (RuntimeException error) {
+                return false;
+            }
+        }
+
         @JavascriptInterface public synchronized boolean finish(String token) {
             if (!bridgeToken.equals(token)) return false;
             if (output == null) return false;
@@ -237,7 +268,9 @@ public final class MainActivity extends Activity {
                 ContentValues values = new ContentValues();
                 values.put(MediaStore.Video.Media.IS_PENDING, 0);
                 if (getContentResolver().update(entry, values, null, null) < 1) { clear(); return false; }
+                Uri saved = entry;
                 entry = null;
+                getPreferences(MODE_PRIVATE).edit().putString("lastRecording", saved.toString()).apply();
                 return true;
             } catch (IOException | RuntimeException error) { clear(); return false; }
         }
@@ -254,6 +287,7 @@ public final class MainActivity extends Activity {
         }
     }
 }
+
 
 
 

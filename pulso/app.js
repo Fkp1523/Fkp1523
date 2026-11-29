@@ -19,12 +19,15 @@ let displayedTime = "";
 let musicBus;
 let musicSource;
 let playerVersion = 0;
+let downloadableAudio;
+const downloadButtons = ["downloadAudioOnly", "downloadAudioForRecording"].map(byId);
 let stream;
 let recorder;
 let restartTake = false;
 let facing = "user";
 let recordingFrame = 0;
 let downloadURL;
+let recordedOnAndroid = Boolean(native?.hasRecording(nativeToken));
 let backgroundURL;
 let musicURL;
 
@@ -173,6 +176,7 @@ function cameraButtons(busy = false) {
     byId(id).disabled = busy || !recording || recorder.state === "inactive";
   }
   byId("pauseRecording").textContent = recorder?.state === "paused" ? "Continuar" : "Pausar";
+  byId("openRecording").disabled = busy || recording || !(recordedOnAndroid || downloadURL);
 }
 
 async function openCamera(direction, exact = false) {
@@ -318,6 +322,7 @@ function startRecording() {
             if (!native.append(nativeToken, btoa(binary))) throw new Error();
           }
           if (!native.finish(nativeToken)) throw new Error();
+          recordedOnAndroid = true;
           status.textContent = "Vídeo salvo na galeria, na pasta Pulso.";
         } catch {
           native.abort(nativeToken);
@@ -327,13 +332,21 @@ function startRecording() {
         }
         return;
       }
-      if (downloadURL) URL.revokeObjectURL(downloadURL);
+      const playback = byId("recordingPlayback");
+      if (downloadURL) {
+        playback.pause();
+        playback.removeAttribute("src");
+        playback.load();
+        playback.hidden = true;
+        URL.revokeObjectURL(downloadURL);
+      }
       downloadURL = URL.createObjectURL(new Blob(chunks, {type: mimeType}));
       const download = byId("download");
       download.href = downloadURL;
       download.download = "pulso-treino." + (mimeType.includes("mp4") ? "mp4" : "webm");
       download.hidden = false;
-      status.textContent = "Gravação pronta para baixar.";
+      status.textContent = "Gravação pronta para abrir ou baixar.";
+      cameraButtons();
     };
     session.start(1000);
     recorder = session;
@@ -359,6 +372,21 @@ byId("pauseRecording").onclick = () => {
 };
 byId("restartRecording").onclick = () => stopRecording(true);
 byId("stopRecording").onclick = () => stopRecording(false);
+byId("openRecording").onclick = () => {
+  if (native) {
+    if (!native.openRecording(nativeToken)) {
+      recordedOnAndroid = native.hasRecording(nativeToken);
+      cameraButtons();
+      status.textContent = "Não foi possível abrir o vídeo. Confira a pasta Pulso na galeria.";
+    }
+    return;
+  }
+  if (!downloadURL) return;
+  const playback = byId("recordingPlayback");
+  if (playback.src !== downloadURL) playback.src = downloadURL;
+  playback.hidden = false;
+  playback.play().catch(() => {});
+};
 
 function stopRecording(restart) {
   if (!recorder || recorder.state === "inactive") return;
@@ -428,6 +456,7 @@ function addAudio(url, remote = false) {
 
 function clearPlayer() {
   playerVersion++;
+  setDownloadSource();
   showRecordingMusic("Sem música selecionada para a gravação.");
   byId("player").querySelector("audio")?.pause();
   musicSource?.disconnect();
@@ -438,10 +467,22 @@ function clearPlayer() {
   musicURL = undefined;
 }
 
-async function downloadAudio(url, useInRecording, buttons) {
+function setDownloadSource(url, hint = "Adicione um link direto para um arquivo MP3, M4A, WAV ou outro formato de áudio.") {
+  downloadableAudio = url;
+  byId("audioDownloadHint").textContent = url ? "" : hint;
+  downloadButtons.forEach(button => button.disabled = !url);
+}
+
+downloadButtons.forEach((button, index) => {
+  button.onclick = () => {
+    if (downloadableAudio) downloadAudio(downloadableAudio, index === 1);
+  };
+});
+
+async function downloadAudio(url, useInRecording) {
   const message = byId("musicStatus");
   const version = playerVersion;
-  buttons.forEach(button => button.disabled = true);
+  downloadButtons.forEach(button => button.disabled = true);
   message.textContent = "Baixando áudio…";
   try {
     let response;
@@ -487,7 +528,7 @@ async function downloadAudio(url, useInRecording, buttons) {
   } catch {
     if (version === playerVersion) message.textContent = "Não foi possível baixar. Verifique se o link permite download direto ou escolha um arquivo do aparelho.";
   } finally {
-    buttons.forEach(button => button.disabled = false);
+    if (version === playerVersion) downloadButtons.forEach(button => button.disabled = !downloadableAudio);
   }
 }
 
@@ -535,28 +576,16 @@ byId("music").onsubmit = event => {
     frame.allowFullscreen = true;
     player.append(frame);
     showRecordingMusic("Esta faixa toca durante o treino, mas não entra diretamente no vídeo.", true);
+    setDownloadSource(undefined, frame.title + " permite tocar este link no player, mas não fornece um arquivo de áudio para baixar.");
     byId("musicStatus").textContent = "O áudio deste player não é incluído diretamente na gravação. Use um arquivo de áudio para gravar a música.";
   } else if (/\.(mp3|ogg|wav|m4a|aac|flac)$/i.test(url.pathname) && (!native || url.protocol === "https:")) {
     addAudio(url.href, true);
-    const actions = document.createElement("div");
-    actions.className = "controls";
-    const options = [
-      ["Baixar só o áudio", false],
-      ["Baixar e usar na gravação", true]
-    ];
-    const buttons = options.map(([label, useInRecording]) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = label;
-      button.onclick = () => downloadAudio(url, useInRecording, buttons);
-      return button;
-    });
-    actions.append(...buttons);
-    player.append(actions);
+    setDownloadSource(url);
   }
   if (!player.childElementCount) {
     byId("musicStatus").textContent = "Este link abre na plataforma de origem.";
     showRecordingMusic("A reprodução fora do Pulso não entra diretamente no vídeo.", true);
+    setDownloadSource(undefined, "Este link abre uma página. Para baixar no Pulso, use o link direto de um arquivo de áudio.");
   }
   const link = document.createElement("a");
   link.className = "file";
@@ -583,13 +612,6 @@ byId("background").onchange = event => {
   document.body.style.setProperty("--photo", "url(" + backgroundURL + ")");
 };
 reset();
-
-
-
-
-
-
-
-
+cameraButtons();
 
 

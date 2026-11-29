@@ -30,12 +30,13 @@
 <section class="panel">
 <h2>Câmera</h2>
 <div class="controls"><button id="camera">Ligar câmera</button><button id="flip" disabled>Trocar câmera</button></div>
-<div class="controls recording-controls"><button id="record" disabled>Iniciar gravação</button><button id="pauseRecording" disabled>Pausar</button><button id="restartRecording" disabled>Recomeçar</button><button id="stopRecording" disabled>Encerrar</button></div>
+<div class="controls recording-controls"><button id="record" disabled>Iniciar gravação</button><button id="pauseRecording" disabled>Pausar</button><button id="restartRecording" disabled>Recomeçar</button><button id="stopRecording" disabled>Terminar gravação</button></div>
 <label class="check"><input id="mic" type="checkbox"> Gravar áudio do microfone</label>
 <p id="recordMusicStatus" role="status">Sem música selecionada para a gravação.</p>
 <button id="recordMusicChoose" type="button" hidden>Escolher áudio do aparelho</button>
 <p id="cameraStatus" role="status"></p>
-<a id="download" class="file" hidden>Baixar gravação</a>
+<div class="controls recording-controls"><button id="openRecording" disabled>Abrir gravação</button><a id="download" class="file" hidden>Baixar gravação</a></div>
+<video id="recordingPlayback" controls playsinline hidden aria-label="Última gravação"></video>
 </section>
 <section class="panel">
 <h2>Música</h2>
@@ -43,7 +44,13 @@
 <input id="link" type="url" aria-label="Link da música" placeholder="Link do YouTube, Spotify ou outro" required>
 <button>Adicionar link</button>
 </form>
-<div id="player"></div><p id="musicStatus" role="status"></p>
+<div id="player"></div>
+<div class="controls recording-controls" aria-describedby="audioDownloadHint">
+<button id="downloadAudioOnly" type="button" disabled>Baixar só o áudio</button>
+<button id="downloadAudioForRecording" type="button" disabled>Baixar e usar na gravação</button>
+</div>
+<p id="audioDownloadHint">Adicione um link direto para um arquivo MP3, M4A, WAV ou outro formato de áudio.</p>
+<p id="musicStatus" role="status"></p>
 <label class="file">Escolher áudio do aparelho<input id="audioFile" type="file" accept="audio/*"></label>
 <p>Para incluir a música no vídeo, escolha um arquivo de áudio do aparelho. Ative o microfone somente se quiser gravar o som do ambiente.</p>
 </section>
@@ -51,6 +58,8 @@
 </main>
 </body>
 </html>
+
+
 
 
 
