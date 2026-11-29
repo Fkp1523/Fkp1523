@@ -117,3 +117,4 @@ p:empty,[hidden]{display:none!important}
 .recordings ul{display:grid;gap:7px;margin:10px 0 0;padding:0;list-style:none}
 .recordings li button{width:100%;text-align:left}
 .recordings li span{display:block;margin-top:4px;font-weight:400;font-size:.85rem;color:#e1ebe3}
+.hero .dial.rest-warning::before{background:var(--rest);mask:radial-gradient(farthest-side,transparent calc(100% - 11px),#000 calc(100% - 10px))}

@@ -16,10 +16,14 @@ let running = false;
 let countdownDeadline = 0;
 let started = false;
 let cameraBusy = false;
+let capturePreparing = false;
+let microphoneStream;
+let timerStartVersion = 0;
 let anchor = 0;
 let audioContext;
 let displayedTime = "";
 let ringOpacity = 1;
+let restWarning = false;
 const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 let musicBus;
 let musicSource;
@@ -59,8 +63,9 @@ function render(now = performance.now()) {
   byId("time").textContent = preparing ? String(Math.max(1, Math.ceil((countdownDeadline - now) / 1000))) : time;
   byId("round").textContent = preparing ? "" : series;
   byId("dial").style.setProperty("--progress", progress + "%");
-  const finalRest = running && phase === "Descanso" && value > 0 && value <= 5000;
-  ringOpacity = finalRest && !reducedMotion?.matches ? 0.64 + 0.36 * Math.cos(value / 1000 * 2 * Math.PI) : 1;
+  restWarning = running && phase === "Descanso" && value > 0 && value <= 10000;
+  ringOpacity = restWarning && !reducedMotion?.matches && value % 1000 > 0 && value % 1000 <= 420 ? 0.17 : 1;
+  byId("dial").classList.toggle("rest-warning", restWarning);
   byId("dial").style.setProperty("--ring-opacity", ringOpacity);
   byId("dial").classList.toggle("rest", phase === "Descanso");
   const primary = byId("start");
@@ -113,6 +118,8 @@ function update(now) {
 }
 
 function reset() {
+  timerStartVersion++;
+  if (countdownDeadline) releaseMicrophone();
   running = false;
   countdownDeadline = 0;
   started = false;
@@ -157,7 +164,8 @@ function finishCountdown() {
   beginTimer(performance.now());
 }
 
-byId("start").onclick = () => {
+byId("start").onclick = async () => {
+  if (capturePreparing) return;
   const now = performance.now();
   if (countdownDeadline) {
     reset();
@@ -180,18 +188,24 @@ byId("start").onclick = () => {
     return;
   }
   byId("prepareStatus").textContent = "";
-  if (byId("recordWorkout").checked && (cameraBusy || byId("record").disabled || !video.videoWidth)) {
-    byId("preparation").open = true;
-    byId("prepareStatus").textContent = recorder ? "Termine a gravação atual antes de iniciar outra." :
-      "Ligue a câmera e aguarde a imagem aparecer para gravar este treino.";
-    return;
-  }
   if (phase === "Concluído") reset();
-  countdownDeadline = now + 5000;
+  if (byId("recordWorkout").checked) {
+    const attempt = timerStartVersion;
+    if (!(await prepareRecording())) {
+      byId("preparation").open = true;
+      byId("prepareStatus").textContent = status.textContent || "Câmera indisponível.";
+      return;
+    }
+    if (attempt !== timerStartVersion) {
+      releaseMicrophone();
+      return;
+    }
+  }
+  countdownDeadline = performance.now() + 5000;
   byId("preparation").open = false;
   inputs.forEach(input => input.disabled = true);
   cameraButtons();
-  render(now);
+  render();
 };
 byId("reset").onclick = reset;
 byId("skip").onclick = () => {
@@ -234,7 +248,7 @@ function releaseCamera() {
 
 function cameraButtons(busy = cameraBusy) {
   cameraBusy = busy;
-  busy ||= Boolean(countdownDeadline);
+  busy ||= capturePreparing || Boolean(countdownDeadline);
   const recording = Boolean(recorder);
   byId("camera").disabled = busy || recording;
   byId("camera").textContent = stream ? "Desligar câmera" : "Ligar câmera";
@@ -248,7 +262,7 @@ function cameraButtons(busy = cameraBusy) {
   byId("openRecording").disabled = busy || recording || !(recordedOnAndroid || downloadURL);
   byId("prepareCamera").disabled = byId("camera").disabled;
   byId("prepareCamera").textContent = byId("camera").textContent;
-  byId("recordWorkout").disabled = Boolean(countdownDeadline);
+  byId("recordWorkout").disabled = capturePreparing || Boolean(countdownDeadline);
   byId("prepareFlip").disabled = byId("flip").disabled;
   byId("prepareMic").disabled = byId("mic").disabled;
   byId("prepareMic").checked = byId("mic").checked;
@@ -266,12 +280,12 @@ async function openCamera(direction, exact = false) {
         height: {ideal: native ? 540 : 720},
         ...(native ? {frameRate: {ideal: 24, max: 30}} : {})
       },
-      audio: byId("mic").checked
+      audio: false
     });
     facing = stream.getVideoTracks()[0].getSettings().facingMode || direction;
     video.srcObject = stream;
-    await video.play();
     video.hidden = false;
+    await withTimeout(video.play(), 5000, "A câmera não enviou imagem.");
     training.classList.add("camera-live");
     if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) status.textContent = "Este navegador permite a prévia, mas não oferece gravação de vídeo neste app.";
   } catch (error) {
@@ -331,14 +345,93 @@ byId("flip").onclick = async () => {
 };
 byId("mic").onchange = () => {
   byId("prepareMic").checked = byId("mic").checked;
-  if (!stream) return;
-  releaseCamera();
-  openCamera(facing);
 };
 
+async function withTimeout(promise, milliseconds, message) {
+  let timeout;
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => {
+      timeout = setTimeout(() => reject(new Error(message)), milliseconds);
+    })]);
+  } finally { clearTimeout(timeout); }
+}
+
+function releaseMicrophone() {
+  microphoneStream?.getTracks().forEach(track => track.stop());
+  microphoneStream = undefined;
+}
+
+function cameraReady() {
+  const track = stream?.getVideoTracks()[0];
+  return track?.readyState === "live" && !track.muted && !video.paused && video.videoWidth > 0;
+}
+
+async function hasFreshFrame() {
+  if (!cameraReady()) return false;
+  if (!native || !video.requestVideoFrameCallback) return true;
+  let frame;
+  try {
+    await withTimeout(new Promise(resolve => { frame = video.requestVideoFrameCallback(resolve); }),
+      1100, "A imagem da câmera ficou parada.");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (frame !== undefined) video.cancelVideoFrameCallback?.(frame);
+  }
+}
+
+async function prepareRecording() {
+  if (cameraBusy || capturePreparing || recorder) {
+    status.textContent = "Aguarde a câmera ou termine a gravação atual.";
+    return false;
+  }
+  capturePreparing = true;
+  cameraButtons();
+  try {
+    if (!(await hasFreshFrame())) {
+      releaseCamera();
+      await openCamera(facing);
+    }
+    if (!cameraReady()) return false;
+    releaseMicrophone();
+    if (byId("mic").checked) {
+      const audio = byId("player").querySelector("audio");
+      const wasPlaying = audio && !audio.paused;
+      microphoneStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false
+        },
+        video: false
+      });
+      if (!microphoneStream.getAudioTracks().some(track => track.readyState === "live")) {
+        throw new Error("O Android não entregou uma faixa do microfone.");
+      }
+      if (wasPlaying && audio.paused) audio.play().catch(() => {});
+    }
+    return true;
+  } catch (error) {
+    releaseMicrophone();
+    status.textContent = error.name === "NotAllowedError" ? "Autorize o microfone no Android ou desmarque essa opção." :
+      "Não foi possível preparar a gravação. " + error.message;
+    return false;
+  } finally {
+    capturePreparing = false;
+    cameraButtons(false);
+  }
+}
+
+async function beginRecording() {
+  if (audioContext) audioContext.resume().catch(() => {});
+  if (await prepareRecording()) startRecording();
+}
+
 function startRecording() {
-  if (recorder || !stream) return;
-  if (!video.videoWidth) {
+  if (recorder) return;
+  if (!cameraReady()) {
+    releaseMicrophone();
     status.textContent = "Aguarde a imagem da câmera aparecer.";
     return;
   }
@@ -363,7 +456,7 @@ function startRecording() {
     context.lineWidth = Math.max(4, radius * 0.12);
     context.stroke();
     context.strokeStyle = phase === "Descanso" ? "#69e4ee" : "#c8fc59";
-    context.lineWidth = Math.max(2, radius * 0.065);
+    context.lineWidth = Math.max(2, radius * (restWarning ? 0.11 : 0.065));
     context.globalAlpha = ringOpacity;
     context.stroke();
     context.globalAlpha = 1;
@@ -380,10 +473,11 @@ function startRecording() {
     clearInterval(recordingFrame);
     capture?.getVideoTracks().forEach(track => track.stop());
     if (audioMix) {
-      musicBus.disconnect(audioMix);
-      microphone?.disconnect();
+      try { musicBus.disconnect(audioMix); } catch {}
+      try { microphone?.disconnect(); } catch {}
       audioMix.stream.getTracks().forEach(track => track.stop());
     }
+    releaseMicrophone();
     recorder = undefined;
     recordingHasMusicTrack = false;
     updateMusicHint?.();
@@ -392,14 +486,14 @@ function startRecording() {
   try {
     draw();
     capture = canvas.captureStream(frameRate);
-    const micTracks = stream.getAudioTracks();
-    if (window.AudioContext && (musicSource || micTracks.length)) {
+    const micTracks = microphoneStream?.getAudioTracks() || [];
+    if (window.AudioContext && musicSource) {
       setupMusicBus();
       audioContext.resume().catch(() => {});
       audioMix = audioContext.createMediaStreamDestination();
       musicBus.connect(audioMix);
       if (micTracks.length) {
-        microphone = audioContext.createMediaStreamSource(new MediaStream(micTracks));
+        microphone = audioContext.createMediaStreamSource(microphoneStream);
         microphone.connect(audioMix);
       }
       audioMix.stream.getAudioTracks().forEach(track => capture.addTrack(track));
@@ -449,8 +543,16 @@ function startRecording() {
         if (session.state !== "inactive") session.stop();
       }).finally(() => { queuedBytes -= chunk.size; });
     };
-    session.onerror = () => { failed = true; status.textContent = "A gravação foi interrompida."; };
+    let finalized = false;
+    session.onerror = () => {
+      failed = true;
+      status.textContent = "A gravação foi interrompida.";
+      if (session.state !== "inactive") session.stop();
+      setTimeout(() => session.onstop(), 1200);
+    };
     session.onstop = async () => {
+      if (finalized) return;
+      finalized = true;
       cleanup();
       if (native) {
         cameraButtons(true);
@@ -465,13 +567,16 @@ function startRecording() {
             status.textContent = "Vídeo salvo em Minhas gravações.";
             if (byId("recordings").open) refreshRecordings();
           }
+        } catch {
+          native.abort(nativeToken);
+          status.textContent = "Não foi possível salvar a gravação.";
         } finally {
           cameraButtons(false);
         }
       }
       if (restartTake) {
         restartTake = false;
-        startRecording();
+        await beginRecording();
         return;
       }
       if (native) return;
@@ -510,7 +615,7 @@ function startRecording() {
   }
 }
 
-byId("record").onclick = startRecording;
+byId("record").onclick = beginRecording;
 byId("pauseRecording").onclick = () => {
   if (recorder?.state === "recording") {
     recorder.pause();
@@ -587,8 +692,10 @@ byId("recordings").ontoggle = () => { if (byId("recordings").open) refreshRecord
 function stopRecording(restart) {
   if (!recorder || recorder.state === "inactive") return;
   restartTake = restart;
-  recorder.stop();
+  const ending = recorder;
+  ending.stop();
   cameraButtons(true);
+  setTimeout(() => { if (recorder === ending) ending.onstop(); }, 4000);
 }
 
 function setupMusicBus() {
@@ -844,6 +951,7 @@ byId("background").onchange = event => {
 };
 reset();
 cameraButtons();
+
 
 
 
