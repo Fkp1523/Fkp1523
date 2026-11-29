@@ -4,7 +4,7 @@ Timer de treino em HTML, CSS e JavaScript, com uma versão Android que roda em W
 
 - Configure treino, descanso e número de séries ou use o cronômetro livre.
 - Ligue a câmera para substituir a foto de fundo pela imagem ao vivo. Use Iniciar gravação, Pausar, Continuar, Recomeçar ou Encerrar para controlar a tomada. Sobre a imagem da câmera, o vídeo gravado mostra apenas o contador circular. No Android, as gravações vão para a pasta Pulso na galeria.
-- Reproduza arquivos de áudio e links compatíveis do YouTube e Spotify no player. Use Baixar e usar na gravação para salvar o arquivo de um link direto e carregá-lo no player. O aviso abaixo dos controles de gravação indica se a música selecionada está sendo incluída. Outros links podem ser abertos na plataforma de origem. O vídeo pode incluir áudio de arquivos locais, de links diretos que autorizam a captura e, opcionalmente, do microfone. O áudio de players incorporados não é incluído diretamente.
+- Reproduza arquivos de áudio e links compatíveis do YouTube e Spotify no player. Use Baixar só o áudio para guardar o arquivo de um link direto e usá-lo mais tarde, ou Baixar e usar na gravação para também carregá-lo no player. A câmera começa a gravar quando você toca em Iniciar gravação. O aviso abaixo dos controles de gravação indica se a música selecionada está sendo incluída. Outros links podem ser abertos na plataforma de origem. O vídeo pode incluir áudio de arquivos locais, de links diretos que autorizam a captura e, opcionalmente, do microfone. O áudio de players incorporados não é incluído diretamente.
 
 ## Rodar no Windows
 
@@ -21,6 +21,7 @@ Forneça a senha da chave pela variável de ambiente `PULSO_SIGNING_PASSWORD` e 
 ```
 
 Guarde a chave e a senha separadamente do repositório. Para atualizar uma instalação existente, use a mesma chave usada na versão anterior.
+
 
 
 

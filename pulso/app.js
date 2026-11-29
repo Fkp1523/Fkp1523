@@ -438,10 +438,10 @@ function clearPlayer() {
   musicURL = undefined;
 }
 
-async function downloadAudio(url, button) {
+async function downloadAudio(url, useInRecording, buttons) {
   const message = byId("musicStatus");
   const version = playerVersion;
-  button.disabled = true;
+  buttons.forEach(button => button.disabled = true);
   message.textContent = "Baixando áudio…";
   try {
     let response;
@@ -455,6 +455,10 @@ async function downloadAudio(url, button) {
         state = native.audioDownloadState(nativeToken, id);
       }
       if (state !== "ready") throw new Error();
+      if (!useInRecording) {
+        message.textContent = "Áudio salvo em Downloads. Abra-o em Escolher áudio do aparelho quando quiser gravar.";
+        return;
+      }
       response = await fetch("/downloaded-audio/" + id);
     } else {
       response = await fetch(url.href, {credentials: "omit"});
@@ -463,21 +467,27 @@ async function downloadAudio(url, button) {
     const blob = await response.blob();
     if (!blob.size || /^(text\/html|application\/(json|xml))\b/i.test(blob.type)) throw new Error();
     if (version !== playerVersion) return;
-    clearPlayer();
-    musicURL = URL.createObjectURL(blob);
+    const downloadedURL = URL.createObjectURL(blob);
     if (!native) {
       const link = document.createElement("a");
-      link.href = musicURL;
+      link.href = downloadedURL;
       link.download = url.pathname.split("/").pop();
       link.click();
     }
+    if (!useInRecording) {
+      setTimeout(() => URL.revokeObjectURL(downloadedURL), 60000);
+      message.textContent = "Download do áudio iniciado. Abra o arquivo salvo quando quiser gravar.";
+      return;
+    }
+    clearPlayer();
+    musicURL = downloadedURL;
     const audio = addAudio(musicURL);
     message.textContent = "Áudio baixado e carregado no player. Dê play se a reprodução não começar.";
     audio.play().catch(() => {});
   } catch {
     if (version === playerVersion) message.textContent = "Não foi possível baixar. Verifique se o link permite download direto ou escolha um arquivo do aparelho.";
   } finally {
-    button.disabled = false;
+    buttons.forEach(button => button.disabled = false);
   }
 }
 
@@ -528,11 +538,21 @@ byId("music").onsubmit = event => {
     byId("musicStatus").textContent = "O áudio deste player não é incluído diretamente na gravação. Use um arquivo de áudio para gravar a música.";
   } else if (/\.(mp3|ogg|wav|m4a|aac|flac)$/i.test(url.pathname) && (!native || url.protocol === "https:")) {
     addAudio(url.href, true);
-    const download = document.createElement("button");
-    download.type = "button";
-    download.textContent = "Baixar e usar na gravação";
-    download.onclick = () => downloadAudio(url, download);
-    player.append(download);
+    const actions = document.createElement("div");
+    actions.className = "controls";
+    const options = [
+      ["Baixar só o áudio", false],
+      ["Baixar e usar na gravação", true]
+    ];
+    const buttons = options.map(([label, useInRecording]) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.onclick = () => downloadAudio(url, useInRecording, buttons);
+      return button;
+    });
+    actions.append(...buttons);
+    player.append(actions);
   }
   if (!player.childElementCount) {
     byId("musicStatus").textContent = "Este link abre na plataforma de origem.";
@@ -563,6 +583,7 @@ byId("background").onchange = event => {
   document.body.style.setProperty("--photo", "url(" + backgroundURL + ")");
 };
 reset();
+
 
 
 
