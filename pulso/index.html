@@ -14,6 +14,7 @@
 <header><div class="brand"><img class="mark" src="android/res/drawable-nodpi/pulso_icon.png" width="36" height="36" alt=""> PULSO</div><label class="file">Trocar fundo<input id="background" type="file" accept="image/*"></label></header>
 <section class="hero" id="training" aria-labelledby="trainingTitle">
 <video id="video" playsinline muted hidden aria-label="Imagem ao vivo da câmera"></video>
+<div class="record-badge on-training" id="trainingRecording" hidden><span class="rec-dot"></span><span id="trainingRecordingLabel" role="status">Gravando</span> <time id="trainingRecordingTime">00:00</time></div>
 <div class="dial" id="dial"><div class="face"><span id="phase" role="status">Treino</span><strong id="time">00:30</strong><span id="round">Série 1 de 4</span></div></div>
 <div class="timer">
 <h1 id="trainingTitle">Timer de treino</h1>
@@ -50,12 +51,14 @@
 <div class="side">
 <section class="panel" id="cameraPanel" aria-labelledby="cameraTitle">
 <h2 id="cameraTitle">Câmera</h2>
+<div class="record-badge" id="cameraRecording" hidden><span class="rec-dot"></span><span id="cameraRecordingLabel">Gravando</span> <time id="cameraRecordingTime">00:00</time></div>
 <div class="controls"><button id="camera">Ligar câmera</button><button id="flip" disabled>Trocar câmera</button></div>
 <div class="controls recording-controls"><button id="record" disabled>Iniciar gravação</button><button id="pauseRecording" disabled>Pausar</button><button id="restartRecording" disabled>Recomeçar</button><button id="stopRecording" disabled>Terminar gravação</button></div>
 <label class="check"><input id="mic" type="checkbox"> Captar ambiente e alto-falante</label>
 <p id="recordMusicStatus" role="status">Sem música selecionada para a gravação.</p>
 <button id="recordMusicChoose" type="button" hidden>Escolher áudio do aparelho</button>
 <p id="cameraStatus" role="status"></p>
+<div class="mic-signal" id="micSignal" hidden><label for="micLevel">Sinal do microfone</label> <meter id="micLevel" min="0" max="100" value="0"></meter><p id="micSignalStatus"></p></div>
 <div class="controls recording-controls"><button id="openRecording" disabled>Abrir gravação</button><a id="download" class="file" hidden>Baixar gravação</a></div>
 <details id="recordings" class="recordings">
 <summary>Minhas gravações</summary>
@@ -89,6 +92,7 @@
 </nav>
 </body>
 </html>
+
 
 
 

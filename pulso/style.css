@@ -118,3 +118,12 @@ p:empty,[hidden]{display:none!important}
 .recordings li button{width:100%;text-align:left}
 .recordings li span{display:block;margin-top:4px;font-weight:400;font-size:.85rem;color:#e1ebe3}
 .hero .dial.rest-warning::before{background:var(--rest);mask:radial-gradient(farthest-side,transparent calc(100% - 11px),#000 calc(100% - 10px))}
+
+.record-badge{display:inline-flex;align-items:center;gap:6px;padding:6px 9px;background:#1b1111eb;border:1px solid #ed7372;border-radius:8px;color:#fff;font-size:.82rem;font-weight:750;font-variant-numeric:tabular-nums}
+.record-badge.on-training{position:absolute;top:clamp(12px,3vw,26px);left:clamp(12px,3vw,26px);z-index:3}
+#cameraRecording{margin-bottom:12px}
+.rec-dot{width:8px;height:8px;border-radius:50%;background:#ff7472}
+.record-badge.is-paused .rec-dot{background:#ffd37e}
+.mic-signal{margin-top:10px}
+.mic-signal meter{width:100px;vertical-align:middle}
+@media(max-width:760px){.record-badge.on-training{position:fixed;left:12px;top:calc(10px + env(safe-area-inset-top,0px))}}

@@ -37,6 +37,14 @@ let recorder;
 let restartTake = false;
 let facing = "user";
 let recordingFrame = 0;
+let recordingSince = 0;
+let recordedDuration = 0;
+let queuedWorkoutAudio;
+let youtubeVisibility;
+let micAnalyser;
+let micSamples;
+let lastMeterUpdate = 0;
+let heardMicAt = -Infinity;
 let downloadURL;
 let recordedOnAndroid = Boolean(native?.hasRecording(nativeToken));
 let backgroundURL;
@@ -119,7 +127,11 @@ function update(now) {
 
 function reset() {
   timerStartVersion++;
-  if (countdownDeadline) releaseMicrophone();
+  youtubeVisibility?.disconnect();
+  if (countdownDeadline) {
+    releaseMicrophone();
+    cancelWorkoutAudio();
+  }
   running = false;
   countdownDeadline = 0;
   started = false;
@@ -154,6 +166,7 @@ function finishCountdown() {
   if (byId("recordWorkout").checked) {
     startRecording();
     if (!recorder) {
+      cancelWorkoutAudio();
       reset();
       byId("preparation").open = true;
       byId("prepareStatus").textContent = status.textContent || "A câmera não está pronta para gravar.";
@@ -162,6 +175,7 @@ function finishCountdown() {
   }
   cameraButtons();
   beginTimer(performance.now());
+  playWorkoutAudio();
 }
 
 byId("start").onclick = async () => {
@@ -200,6 +214,11 @@ byId("start").onclick = async () => {
       releaseMicrophone();
       return;
     }
+  }
+  const song = byId("player").querySelector("audio");
+  if (song) {
+    queuedWorkoutAudio = {song, wasPlaying: !song.paused};
+    song.pause();
   }
   countdownDeadline = performance.now() + 5000;
   byId("preparation").open = false;
@@ -254,7 +273,7 @@ function cameraButtons(busy = cameraBusy) {
   byId("camera").textContent = stream ? "Desligar câmera" : "Ligar câmera";
   byId("flip").disabled = busy || recording || !stream;
   byId("mic").disabled = busy || recording;
-  byId("record").disabled = busy || recording || !stream || !window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream;
+  byId("record").disabled = busy || recording;
   for (const id of ["pauseRecording", "restartRecording", "stopRecording"]) {
     byId(id).disabled = busy || !recording || recorder.state === "inactive";
   }
@@ -363,7 +382,7 @@ function releaseMicrophone() {
 
 function cameraReady() {
   const track = stream?.getVideoTracks()[0];
-  return track?.readyState === "live" && !track.muted && !video.paused && video.videoWidth > 0;
+  return track?.readyState === "live" && video.videoWidth > 0 && video.readyState >= 2;
 }
 
 async function hasFreshFrame() {
@@ -386,14 +405,22 @@ async function prepareRecording() {
     status.textContent = "Aguarde a câmera ou termine a gravação atual.";
     return false;
   }
+  if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) {
+    status.textContent = "Este Android não disponibilizou o gravador de vídeo no WebView.";
+    return false;
+  }
   capturePreparing = true;
   cameraButtons();
+  status.textContent = "Preparando gravação…";
   try {
     if (!(await hasFreshFrame())) {
       releaseCamera();
       await openCamera(facing);
     }
-    if (!cameraReady()) return false;
+    if (!cameraReady()) {
+      if (!status.textContent) status.textContent = "A câmera não enviou imagem. Toque em Iniciar gravação para tentar de novo.";
+      return false;
+    }
     releaseMicrophone();
     if (byId("mic").checked) {
       const audio = byId("player").querySelector("audio");
@@ -426,6 +453,69 @@ async function prepareRecording() {
 async function beginRecording() {
   if (audioContext) audioContext.resume().catch(() => {});
   if (await prepareRecording()) startRecording();
+}
+
+function cancelWorkoutAudio() {
+  const pending = queuedWorkoutAudio;
+  queuedWorkoutAudio = undefined;
+  if (pending?.wasPlaying && pending.song.isConnected) pending.song.play().catch(() => {});
+}
+
+function playWorkoutAudio() {
+  const currentPlayer = byId("player");
+  const song = currentPlayer.querySelector("audio");
+  queuedWorkoutAudio = undefined;
+  if (song) {
+    if (song.seekable?.length || Number.isFinite(song.duration)) {
+      try { song.currentTime = 0; } catch {}
+    }
+    audioContext?.resume().catch(() => {});
+    song.play().catch(() => {
+      byId("musicStatus").textContent = "Toque em Tocar áudio para liberar a reprodução.";
+    });
+    return;
+  }
+  const youtube = currentPlayer.querySelector("iframe.youtube");
+  if (!youtube?.dataset.playback || !window.IntersectionObserver) return;
+  youtubeVisibility?.disconnect();
+  byId("musicStatus").textContent = "O YouTube inicia quando o player estiver visível em Música.";
+  youtubeVisibility = new IntersectionObserver(entries => {
+    if (!entries.some(entry => entry.isIntersecting && entry.intersectionRatio > 0.5)) return;
+    youtubeVisibility.disconnect();
+    const source = new URL(youtube.dataset.playback);
+    source.searchParams.set("autoplay", "1");
+    youtube.src = source.href;
+    byId("musicStatus").textContent = "Reprodução solicitada ao YouTube. O som pode demorar a começar.";
+  }, {threshold: 0.51, rootMargin: "0px 0px -66px 0px"});
+  youtubeVisibility.observe(youtube);
+}
+
+function updateRecordingIndicator(now = performance.now()) {
+  const state = recorder?.state;
+  const active = state === "recording" || state === "paused";
+  const paused = state === "paused";
+  const value = format(Math.floor((recordedDuration + (state === "recording" ? now - recordingSince : 0)) / 1000));
+  for (const prefix of ["trainingRecording", "cameraRecording"]) {
+    const badge = byId(prefix);
+    badge.hidden = !active;
+    badge.classList.toggle("is-paused", paused);
+    const label = byId(prefix + "Label");
+    const clock = byId(prefix + "Time");
+    if (label.textContent !== (paused ? "Pausada" : "Gravando")) label.textContent = paused ? "Pausada" : "Gravando";
+    if (clock.textContent !== value) clock.textContent = value;
+  }
+  const panel = byId("micSignal");
+  panel.hidden = !active || !micAnalyser;
+  if (panel.hidden || now - lastMeterUpdate < 120) return;
+  lastMeterUpdate = now;
+  micAnalyser.getByteTimeDomainData(micSamples);
+  let peak = 0;
+  for (const sample of micSamples) peak = Math.max(peak, Math.abs(sample - 128));
+  byId("micLevel").value = Math.min(100, peak * 2);
+  if (peak >= 3) heardMicAt = now;
+  const hint = byId("micSignalStatus");
+  const text = now - heardMicAt < 1500 ? "O microfone está recebendo som." : "Microfone sem sinal detectável.";
+  if (hint.textContent !== text) hint.textContent = text;
 }
 
 function startRecording() {
@@ -474,11 +564,13 @@ function startRecording() {
     capture?.getVideoTracks().forEach(track => track.stop());
     if (audioMix) {
       try { musicBus.disconnect(audioMix); } catch {}
-      try { microphone?.disconnect(); } catch {}
       audioMix.stream.getTracks().forEach(track => track.stop());
     }
+    try { microphone?.disconnect(); } catch {}
     releaseMicrophone();
+    micAnalyser = micSamples = undefined;
     recorder = undefined;
+    updateRecordingIndicator();
     recordingHasMusicTrack = false;
     updateMusicHint?.();
     cameraButtons(false);
@@ -487,24 +579,45 @@ function startRecording() {
     draw();
     capture = canvas.captureStream(frameRate);
     const micTracks = microphoneStream?.getAudioTracks() || [];
+    if (window.AudioContext && micTracks.length) {
+      try {
+        audioContext ||= new AudioContext();
+        audioContext.resume().catch(() => {});
+        microphone = audioContext.createMediaStreamSource(microphoneStream);
+        micAnalyser = audioContext.createAnalyser();
+        micAnalyser.fftSize = 256;
+        micSamples = new Uint8Array(micAnalyser.fftSize);
+        microphone.connect(micAnalyser);
+        heardMicAt = -Infinity;
+      } catch { micAnalyser = micSamples = undefined; }
+    }
     if (window.AudioContext && musicSource) {
       setupMusicBus();
       audioContext.resume().catch(() => {});
       audioMix = audioContext.createMediaStreamDestination();
       musicBus.connect(audioMix);
       if (micTracks.length) {
-        microphone = audioContext.createMediaStreamSource(microphoneStream);
+        microphone ||= audioContext.createMediaStreamSource(microphoneStream);
         microphone.connect(audioMix);
       }
       audioMix.stream.getAudioTracks().forEach(track => capture.addTrack(track));
     } else {
       micTracks.forEach(track => capture.addTrack(track));
     }
-    const type = ["video/webm;codecs=vp8,opus", "video/webm", "video/mp4"].find(candidate => MediaRecorder.isTypeSupported(candidate));
     const options = native ? {videoBitsPerSecond: 1000000, audioBitsPerSecond: 96000} : {};
-    if (type) options.mimeType = type;
-    const session = new MediaRecorder(capture, options);
-    const mimeType = session.mimeType || type || "video/webm";
+    let session;
+    let selectedType = "";
+    let lastError;
+    for (const type of ["video/webm;codecs=vp8,opus", "video/webm", "video/mp4", ""]) {
+      if (type && typeof MediaRecorder.isTypeSupported === "function" && !MediaRecorder.isTypeSupported(type)) continue;
+      try {
+        session = new MediaRecorder(capture, type ? {...options, mimeType: type} : options);
+        selectedType = type;
+        break;
+      } catch (error) { lastError = error; }
+    }
+    if (!session) throw lastError || new Error("Formato de vídeo indisponível.");
+    const mimeType = session.mimeType || selectedType || "video/webm";
     if (native) {
       nativeRecording = native.begin(nativeToken, mimeType.includes("mp4"));
       if (!nativeRecording) throw new Error("Não foi possível criar o arquivo na galeria.");
@@ -603,9 +716,16 @@ function startRecording() {
     };
     session.start(1000);
     recorder = session;
+    recordingSince = performance.now();
+    recordedDuration = 0;
+    lastMeterUpdate = 0;
     recordingHasMusicTrack = Boolean(audioMix);
     updateMusicHint?.();
-    recordingFrame = setInterval(() => { if (session.state === "recording") draw(); }, 1000 / frameRate);
+    updateRecordingIndicator();
+    recordingFrame = setInterval(() => {
+      updateRecordingIndicator();
+      if (session.state === "recording") draw();
+    }, 1000 / frameRate);
     cameraButtons();
     status.textContent = "Gravando. Mantenha esta aba visível.";
   } catch (error) {
@@ -618,10 +738,14 @@ function startRecording() {
 byId("record").onclick = beginRecording;
 byId("pauseRecording").onclick = () => {
   if (recorder?.state === "recording") {
+    recordedDuration += performance.now() - recordingSince;
     recorder.pause();
+    updateRecordingIndicator();
     status.textContent = "Gravação pausada.";
   } else if (recorder?.state === "paused") {
+    recordingSince = performance.now();
     recorder.resume();
+    updateRecordingIndicator();
     status.textContent = "Gravando.";
   }
   cameraButtons();
@@ -692,6 +816,7 @@ byId("recordings").ontoggle = () => { if (byId("recordings").open) refreshRecord
 function stopRecording(restart) {
   if (!recorder || recorder.state === "inactive") return;
   restartTake = restart;
+  youtubeVisibility?.disconnect();
   const ending = recorder;
   ending.stop();
   cameraButtons(true);
@@ -779,6 +904,7 @@ function addAudio(url, remote = false) {
 
 function clearPlayer() {
   playerVersion++;
+  youtubeVisibility?.disconnect();
   byId("prepareStatus").textContent = "";
   setDownloadSource();
   showRecordingMusic("Sem música selecionada para a gravação.");
@@ -888,11 +1014,13 @@ byId("music").onsubmit = event => {
     const id = host === "youtu.be" ? url.pathname.split("/")[1] :
       url.searchParams.get("v") || url.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]+)/)?.[1];
     const list = url.searchParams.get("list");
+    const start = /^(\d+)s?$/.exec(url.searchParams.get("t") || url.searchParams.get("start") || "")?.[1];
     if (/^[\w-]{11}$/.test(id || "")) {
       source = "https://www.youtube-nocookie.com/embed/" + id;
     } else if (/^[\w-]+$/.test(list || "")) {
       source = "https://www.youtube-nocookie.com/embed/videoseries?list=" + list;
     }
+    if (source && start) source += (source.includes("?") ? "&" : "?") + "start=" + start;
     youtube = Boolean(source);
   }
   if (host === "open.spotify.com") {
@@ -908,13 +1036,14 @@ byId("music").onsubmit = event => {
       frame.className = "youtube";
       frame.referrerPolicy = "strict-origin-when-cross-origin";
       frame.src += (source.includes("?") ? "&" : "?") + "playsinline=1";
+      frame.dataset.playback = frame.src;
 
     }
     frame.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
     frame.allowFullscreen = true;
     player.append(frame);
     showRecordingMusic("Esta faixa toca durante o treino, mas não entra diretamente no vídeo.", true);
-    setDownloadSource(undefined, frame.title + " permite tocar este link no player, mas não fornece um arquivo de áudio para baixar.");
+    setDownloadSource(undefined, "Este link de " + frame.title + " é de um player. Para baixar e incluir o áudio sem microfone, cole um link direto de MP3, M4A ou WAV.");
     byId("musicStatus").textContent = "O áudio deste player não é incluído diretamente na gravação. Use um arquivo de áudio para gravar a música.";
   } else if (/\.(mp3|ogg|wav|m4a|aac|flac)$/i.test(url.pathname) && (!native || url.protocol === "https:")) {
     addAudio(url.href, true);
@@ -951,6 +1080,8 @@ byId("background").onchange = event => {
 };
 reset();
 cameraButtons();
+
+
 
 
 
