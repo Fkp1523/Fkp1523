@@ -36,7 +36,10 @@ try {
     Run (Join-Path $JavaHome bin/javac.exe) @('--release','8','-encoding','UTF-8','-classpath',$AndroidJar,'-d',$Classes,(Join-Path $PSScriptRoot MainActivity.java))
     Run (Join-Path $JavaHome bin/jar.exe) @('cf',$Jar,'-C',$Classes,'.')
     Run (Join-Path $Tools.FullName d8.bat) @('--release','--min-api','29','--lib',$AndroidJar,'--output',$Dex,$Jar)
-    Run (Join-Path $Tools.FullName aapt2.exe) @('link','-o',$Unsigned,'-I',$AndroidJar,'--manifest',(Join-Path $PSScriptRoot AndroidManifest.xml))
+    $Aapt2 = Join-Path $Tools.FullName aapt2.exe
+    $Resources = Join-Path $Build resources.zip
+    Run $Aapt2 @('compile','--dir',(Join-Path $PSScriptRoot res),'-o',$Resources)
+    Run $Aapt2 @('link','-o',$Unsigned,'-I',$AndroidJar,'--manifest',(Join-Path $PSScriptRoot AndroidManifest.xml),$Resources)
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $Archive = [IO.Compression.ZipFile]::Open($Unsigned, [IO.Compression.ZipArchiveMode]::Update)
     try {
@@ -65,5 +68,6 @@ try {
         Remove-Item -LiteralPath $Resolved -Recurse -Force
     }
 }
+
 
 
