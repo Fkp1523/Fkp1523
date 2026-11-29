@@ -89,3 +89,19 @@ p:empty,[hidden]{display:none!important}
 #recordingPlayback{display:block;width:100%;max-height:420px;margin-top:12px;border-radius:14px;background:#0d100e}
 
 
+
+.preparation{margin-top:16px;padding-top:12px;border-top:1px solid #c1d6c067}
+.preparation summary{width:fit-content;cursor:pointer;font-weight:700;color:#e2ffaf}
+.preparation[open] summary{margin-bottom:12px}
+.preparation p{color:#e1ebe3;text-shadow:0 1px 4px #000}
+.preparation .file{background:transparent;border-color:#c1d6c09c;color:#f6faf5}
+.hero{padding-top:clamp(168px,28vw,252px)}
+#training,#cameraPanel,#musicPanel{scroll-margin-top:14px}
+.mobile-menu{display:none}
+@media(max-width:760px){
+  main{padding-bottom:calc(92px + env(safe-area-inset-bottom, 0px))}
+  .mobile-menu{position:fixed;z-index:5;inset:auto 0 0;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:8px 12px calc(8px + env(safe-area-inset-bottom, 0px));background:linear-gradient(#09100b9e,#09100bd9),var(--photo,url("fundo.jpg")) center 49%/cover no-repeat,#263631;border-top:1px solid #c1d6c067}
+  .mobile-menu a{display:grid;place-items:center;min-height:42px;border-radius:9px;color:#e2ffaf;text-decoration:none;font-weight:700;text-shadow:0 1px 4px #000}
+  .mobile-menu a:hover,.mobile-menu a:focus-visible{background:#2b392b}
+}
+

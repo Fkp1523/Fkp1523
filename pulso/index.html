@@ -17,18 +17,29 @@
 <div class="timer">
 <h1 id="trainingTitle">Timer de treino</h1>
 <div class="tabs"><button id="interval" aria-pressed="true">Intervalos</button><button id="stopwatch" aria-pressed="false">Cronômetro</button></div>
-<div class="controls"><button class="primary" id="start">Iniciar</button><button id="reset">Zerar</button><button id="skip">Pular etapa</button></div>
+<div class="controls"><button class="primary" id="start">Iniciar treino</button><button id="reset">Zerar</button><button id="skip">Pular etapa</button></div>
 <div class="settings" id="settings">
 <label>Treino (s)<input id="work" type="number" min="1" max="359999" step="1" value="30" required></label>
 <label>Descanso (s)<input id="rest" type="number" min="0" max="359999" step="1" value="10" required></label>
 <label>Séries<input id="series" type="number" min="1" max="999" step="1" value="4" required></label>
 </div>
 <label class="check"><input id="beep" type="checkbox" checked> Avisos sonoros</label>
+<details class="preparation" id="preparation">
+<summary>Preparar treino</summary>
+<div class="controls">
+<button id="prepareCamera" type="button">Ligar câmera</button>
+<button id="prepareAudio" type="button">Escolher áudio</button>
+<a class="file" href="#musicPanel">Links de música</a>
+</div>
+<label class="check"><input id="recordWorkout" type="checkbox"> Gravar este treino</label>
+<p id="prepareMusicStatus">Sem música selecionada para a gravação.</p>
+<p id="prepareStatus" role="status"></p>
+</details>
 </div>
 </section>
 <div class="side">
-<section class="panel">
-<h2>Câmera</h2>
+<section class="panel" id="cameraPanel" aria-labelledby="cameraTitle">
+<h2 id="cameraTitle">Câmera</h2>
 <div class="controls"><button id="camera">Ligar câmera</button><button id="flip" disabled>Trocar câmera</button></div>
 <div class="controls recording-controls"><button id="record" disabled>Iniciar gravação</button><button id="pauseRecording" disabled>Pausar</button><button id="restartRecording" disabled>Recomeçar</button><button id="stopRecording" disabled>Terminar gravação</button></div>
 <label class="check"><input id="mic" type="checkbox"> Gravar áudio do microfone</label>
@@ -38,8 +49,8 @@
 <div class="controls recording-controls"><button id="openRecording" disabled>Abrir gravação</button><a id="download" class="file" hidden>Baixar gravação</a></div>
 <video id="recordingPlayback" controls playsinline hidden aria-label="Última gravação"></video>
 </section>
-<section class="panel">
-<h2>Música</h2>
+<section class="panel" id="musicPanel" aria-labelledby="musicTitle">
+<h2 id="musicTitle">Música</h2>
 <form id="music" class="controls">
 <input id="link" type="url" aria-label="Link da música" placeholder="Link do YouTube, Spotify ou outro" required>
 <button>Adicionar link</button>
@@ -56,8 +67,14 @@
 </section>
 </div>
 </main>
+<nav class="mobile-menu" aria-label="Seções do Pulso">
+<a href="#training">Treino</a>
+<a href="#cameraPanel">Câmera</a>
+<a href="#musicPanel">Música</a>
+</nav>
 </body>
 </html>
+
 
 
 
