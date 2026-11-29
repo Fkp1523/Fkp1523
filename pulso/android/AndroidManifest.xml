@@ -1,12 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="app.pulso.treino" android:versionCode="8" android:versionName="1.7">
+    package="app.pulso.treino" android:versionCode="9" android:versionName="1.8">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
-    <application android:label="Pulso" android:icon="@drawable/pulso_icon" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false">
-        <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+    <application android:label="Pulso" android:icon="@drawable/pulso_icon" android:roundIcon="@drawable/pulso_icon" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false">
+        <activity android:name=".MainActivity" android:icon="@drawable/pulso_icon" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
@@ -14,6 +14,7 @@
         </activity>
     </application>
 </manifest>
+
 
 
 

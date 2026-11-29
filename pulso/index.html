@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#111412">
 <title>Pulso | Timer de treino</title>
+<link rel="icon" type="image/png" href="android/res/drawable-nodpi/pulso_icon.png">
 <link rel="stylesheet" href="style.css">
 <script defer src="app.js"></script>
 </head>
 <body>
 <main>
-<header><div><span class="mark" aria-hidden="true">◈</span> PULSO</div><label class="file">Trocar fundo<input id="background" type="file" accept="image/*"></label></header>
+<header><div class="brand"><img class="mark" src="android/res/drawable-nodpi/pulso_icon.png" width="36" height="36" alt=""> PULSO</div><label class="file">Trocar fundo<input id="background" type="file" accept="image/*"></label></header>
 <section class="hero" id="training" aria-labelledby="trainingTitle">
 <video id="video" playsinline muted hidden aria-label="Imagem ao vivo da câmera"></video>
 <div class="dial" id="dial"><div class="face"><span id="phase" role="status">Treino</span><strong id="time">00:30</strong><span id="round">Série 1 de 4</span></div></div>
@@ -74,6 +75,7 @@
 </nav>
 </body>
 </html>
+
 
 
 

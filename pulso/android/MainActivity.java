@@ -57,6 +57,10 @@ public final class MainActivity extends Activity {
                 if (url.getPath() != null && url.getPath().startsWith("/downloaded-audio/")) {
                     return downloadedAudio(url.getLastPathSegment());
                 }
+                if ("/android/res/drawable-nodpi/pulso_icon.png".equals(url.getPath())) {
+                    int icon = getApplicationInfo().icon;
+                    return new WebResourceResponse("image/png", null, getResources().openRawResource(icon));
+                }
                 String file = url.getLastPathSegment();
                 List<String> files = Arrays.asList("index.html", "style.css", "app.js", "fundo.jpg");
                 List<String> types = Arrays.asList("text/html", "text/css", "application/javascript", "image/jpeg");
@@ -287,6 +291,7 @@ public final class MainActivity extends Activity {
         }
     }
 }
+
 
 
 

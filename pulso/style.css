@@ -3,7 +3,8 @@
 body{margin:0;min-height:100vh;background:#101512;color:#f6faf5}
 main{max-width:1120px;margin:auto;padding:24px clamp(14px,4vw,42px) 48px}
 header{display:flex;justify-content:space-between;align-items:center;font-weight:800;letter-spacing:.15em}
-.mark{color:var(--lime);font-size:1.5rem}
+.brand{display:flex;align-items:center;gap:9px}
+.mark{display:block;width:36px;height:36px;border-radius:9px;object-fit:cover;border:1px solid #c1d6c067}
 h1{font-size:clamp(2.2rem,6vw,4.4rem);line-height:1;margin:0;letter-spacing:-.055em}
 h2{font-size:1.25rem;margin:0 0 16px}
 .side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:17px;align-items:start}
@@ -104,4 +105,5 @@ p:empty,[hidden]{display:none!important}
   .mobile-menu a{display:grid;place-items:center;min-height:42px;border-radius:9px;color:#e2ffaf;text-decoration:none;font-weight:700;text-shadow:0 1px 4px #000}
   .mobile-menu a:hover,.mobile-menu a:focus-visible{background:#2b392b}
 }
+
 
