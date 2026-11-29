@@ -58,7 +58,15 @@ if (-not (Test-FinanceiroReady)) {
 }
 
 if (Test-FinanceiroReady) {
-  Start-Process $appUrl
+  $openUrl = $appUrl
+  $initialMonthFile = Join-Path $projectPath '.periodo-inicial'
+  if (Test-Path -LiteralPath $initialMonthFile) {
+    $initialMonth = (Get-Content -LiteralPath $initialMonthFile -Raw).Trim()
+    if ($initialMonth -match '^[1-9]\d{3}-(0[1-9]|1[0-2])$') {
+      $openUrl = "$appUrl/?mesInicial=$initialMonth"
+    }
+  }
+  Start-Process $openUrl
 } else {
   Add-Type -AssemblyName System.Windows.Forms
   [System.Windows.Forms.MessageBox]::Show('Não consegui conectar ao MySQL. Confira se o serviço MySQL está iniciado e tente novamente.', 'Meu Financeiro') | Out-Null

@@ -7,7 +7,9 @@ const dateForSelectedMonth = () => selectedMonth === currentMonth() ? localISO()
 const fmtDate = value => value ? new Date(`${String(value).slice(0,10)}T12:00:00`).toLocaleDateString('pt-BR') : '—';
 const monthLabel = value => new Date(`${value}-02T12:00:00`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
 const icons = { 'Água':'💧', 'Luz':'☼', 'Energia':'☼', 'Internet':'⌁', 'Celular':'▯', 'Moradia':'⌂', 'Transporte':'↗', 'Saúde':'✚', 'Educação':'▤', 'Cartão':'▣' };
-let selectedMonth = `${new Date().getFullYear()}-${String(new Date().getMonth()+1).padStart(2,'0')}`;
+const monthPreference = 'mf_periodo';
+const isValidMonth = value => /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(value);
+let selectedMonth = initialMonth();
 let dashboard = null;
 let dashboardRequest = 0;
 let modal = null;
@@ -25,14 +27,35 @@ async function api(url, options = {}) {
 function showError(message = '') { const banner = $('#errorBanner'); banner.textContent = message; banner.hidden = !message; }
 function showToast(message) { const el = $('#toast'); el.textContent = message; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2500); }
 function empty(message) { return `<div class="empty-state">${esc(message)}</div>`; }
+function rememberMonth(month) {
+  try { document.cookie = `${monthPreference}=${month}; Path=/; SameSite=Strict; Max-Age=31536000`; } catch {}
+  try { localStorage.setItem(monthPreference, month); } catch {}
+}
+function initialMonth() {
+  let saved;
+  try {
+    saved = document.cookie.split(';').map(item => item.trim())
+      .find(item => item.startsWith(`${monthPreference}=`))?.slice(monthPreference.length + 1);
+  } catch {}
+  if (!isValidMonth(saved)) {
+    try { saved = localStorage.getItem(monthPreference); } catch {}
+  }
+  const initial = new URLSearchParams(window.location.search).get('mesInicial');
+  const now = currentMonth();
+  const month = [saved, initial].reduce((latest, candidate) =>
+    isValidMonth(candidate) && candidate > latest ? candidate : latest, now);
+  rememberMonth(month);
+  return month;
+}
 function chooseMonth(month) {
-  if (!/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month)) {
+  if (!isValidMonth(month)) {
     $('#monthSelect').value = selectedMonth;
     showToast('Escolha um mês válido ou use o formato AAAA-MM.');
     return;
   }
   if (month === selectedMonth) return;
   selectedMonth = month;
+  rememberMonth(month);
   showPaidBills = false;
   return loadDashboard();
 }
