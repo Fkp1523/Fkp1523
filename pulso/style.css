@@ -107,3 +107,13 @@ p:empty,[hidden]{display:none!important}
 }
 
 
+
+.prepare-group{margin:14px 0;padding-top:10px;border-top:1px solid #c1d6c050}
+.prepare-group h2{margin:0 0 8px;font-size:1rem}
+#prepareMusicForm{margin-bottom:8px}
+#prepareMusicLink{flex:1 1 155px;min-width:0;background:transparent;border-color:#c1d6c09c}
+.recordings{margin-top:12px}
+.recordings summary{width:fit-content;cursor:pointer;font-weight:700}
+.recordings ul{display:grid;gap:7px;margin:10px 0 0;padding:0;list-style:none}
+.recordings li button{width:100%;text-align:left}
+.recordings li span{display:block;margin-top:4px;font-weight:400;font-size:.85rem;color:#e1ebe3}

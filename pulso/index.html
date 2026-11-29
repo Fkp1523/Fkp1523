@@ -27,14 +27,23 @@
 <label class="check"><input id="beep" type="checkbox" checked> Avisos sonoros</label>
 <details class="preparation" id="preparation">
 <summary>Preparar treino</summary>
-<div class="controls">
-<button id="prepareCamera" type="button">Ligar câmera</button>
-<button id="prepareAudio" type="button">Escolher áudio</button>
-<a class="file" href="#musicPanel">Links de música</a>
-</div>
+<div class="prepare-group">
+<h2>Câmera</h2>
+<div class="controls"><button id="prepareCamera" type="button">Ligar câmera</button><button id="prepareFlip" type="button" disabled>Trocar câmera</button></div>
 <label class="check"><input id="recordWorkout" type="checkbox"> Gravar este treino</label>
+<label class="check"><input id="prepareMic" type="checkbox"> Incluir som do microfone</label>
+</div>
+<div class="prepare-group">
+<h2>Música</h2>
+<form id="prepareMusicForm" class="controls">
+<input id="prepareMusicLink" type="url" aria-label="Link da música para o treino" placeholder="Cole o link da música" required>
+<button>Adicionar link</button>
+</form>
+<div class="controls"><button id="prepareAudio" type="button">Escolher áudio</button><button id="preparePlay" type="button" disabled>Tocar áudio</button><button id="prepareDownload" type="button" disabled>Baixar e usar</button><a class="file" href="#musicPanel">Abrir player</a></div>
 <p id="prepareMusicStatus">Sem música selecionada para a gravação.</p>
+</div>
 <p id="prepareStatus" role="status"></p>
+<p>Toque em Iniciar treino para começar após 5 segundos.</p>
 </details>
 </div>
 </section>
@@ -48,6 +57,11 @@
 <button id="recordMusicChoose" type="button" hidden>Escolher áudio do aparelho</button>
 <p id="cameraStatus" role="status"></p>
 <div class="controls recording-controls"><button id="openRecording" disabled>Abrir gravação</button><a id="download" class="file" hidden>Baixar gravação</a></div>
+<details id="recordings" class="recordings">
+<summary>Minhas gravações</summary>
+<p id="recordingsStatus" role="status"></p>
+<ul id="recordingsList" aria-label="Vídeos salvos"></ul>
+</details>
 <video id="recordingPlayback" controls playsinline hidden aria-label="Última gravação"></video>
 </section>
 <section class="panel" id="musicPanel" aria-labelledby="musicTitle">
@@ -75,6 +89,8 @@
 </nav>
 </body>
 </html>
+
+
 
 
 
