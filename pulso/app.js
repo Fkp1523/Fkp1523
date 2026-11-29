@@ -18,6 +18,7 @@ let audioContext;
 let displayedTime = "";
 let musicBus;
 let musicSource;
+let playerVersion = 0;
 let stream;
 let recorder;
 let restartTake = false;
@@ -374,6 +375,11 @@ function setupMusicBus() {
   }
 }
 
+function showRecordingMusic(message, offerFile = false) {
+  byId("recordMusicStatus").textContent = message;
+  byId("recordMusicChoose").hidden = !offerFile;
+}
+
 function addAudio(url, remote = false) {
   const audio = document.createElement("audio");
   audio.controls = true;
@@ -385,7 +391,20 @@ function addAudio(url, remote = false) {
     setupMusicBus();
     musicSource = audioContext.createMediaElementSource(audio);
     musicSource.connect(musicBus);
-    audio.addEventListener("play", () => audioContext.resume().catch(() => {}));
+    const update = () => {
+      if (!audio.isConnected || audio !== byId("player").querySelector("audio")) return;
+      const playing = !audio.paused && !audio.ended && !audio.muted && audio.volume > 0 &&
+        audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA && audioContext.state === "running";
+      showRecordingMusic(playing ? "Música incluída na gravação." : "Dê play no áudio para incluir a música na gravação.");
+    };
+    for (const event of ["playing", "pause", "ended", "volumechange"]) audio.addEventListener(event, update);
+    audio.addEventListener("waiting", () => {
+      if (audio.isConnected) showRecordingMusic("Aguardando o áudio carregar para incluir na gravação.");
+    });
+    audio.addEventListener("play", () => audioContext.resume().then(update).catch(update));
+    update();
+  } else {
+    showRecordingMusic("Este navegador não consegue incluir o áudio do player na gravação.", true);
   }
   audio.onerror = () => {
     if (!audio.isConnected) return;
@@ -397,15 +416,19 @@ function addAudio(url, remote = false) {
       fallback.src = url;
       fallback.onerror = () => { byId("musicStatus").textContent = "O arquivo de áudio não pôde ser reproduzido."; };
       audio.replaceWith(fallback);
+      showRecordingMusic("Este servidor não autorizou a captura do áudio. Baixe o arquivo ou escolha um áudio do aparelho.", true);
       byId("musicStatus").textContent = "Este link pode tocar, mas o servidor pode impedir a inclusão do áudio na gravação.";
       return;
     }
     byId("musicStatus").textContent = "O arquivo de áudio não pôde ser reproduzido.";
+    showRecordingMusic("O áudio selecionado não pôde ser reproduzido.", true);
   };
   return audio;
 }
 
 function clearPlayer() {
+  playerVersion++;
+  showRecordingMusic("Sem música selecionada para a gravação.");
   byId("player").querySelector("audio")?.pause();
   musicSource?.disconnect();
   musicSource = undefined;
@@ -417,26 +440,42 @@ function clearPlayer() {
 
 async function downloadAudio(url, button) {
   const message = byId("musicStatus");
+  const version = playerVersion;
   button.disabled = true;
+  message.textContent = "Baixando áudio…";
   try {
+    let response;
     if (native) {
-      if (!native.downloadAudio(nativeToken, url.href)) throw new Error();
-      message.textContent = "Download iniciado. Acompanhe na área de notificações.";
-      return;
+      const id = native.downloadAudio(nativeToken, url.href);
+      if (!id) throw new Error();
+      let state = "pending";
+      for (let attempt = 0; attempt < 180 && state === "pending"; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        if (version !== playerVersion) return;
+        state = native.audioDownloadState(nativeToken, id);
+      }
+      if (state !== "ready") throw new Error();
+      response = await fetch("/downloaded-audio/" + id);
+    } else {
+      response = await fetch(url.href, {credentials: "omit"});
     }
-    const response = await fetch(url.href, {credentials: "omit"});
     if (!response.ok) throw new Error();
     const blob = await response.blob();
-    if (!blob.size) throw new Error();
-    const temporary = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = temporary;
-    link.download = url.pathname.split("/").pop();
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(temporary), 60000);
-    message.textContent = "Download iniciado.";
+    if (!blob.size || /^(text\/html|application\/(json|xml))\b/i.test(blob.type)) throw new Error();
+    if (version !== playerVersion) return;
+    clearPlayer();
+    musicURL = URL.createObjectURL(blob);
+    if (!native) {
+      const link = document.createElement("a");
+      link.href = musicURL;
+      link.download = url.pathname.split("/").pop();
+      link.click();
+    }
+    const audio = addAudio(musicURL);
+    message.textContent = "Áudio baixado e carregado no player. Dê play se a reprodução não começar.";
+    audio.play().catch(() => {});
   } catch {
-    message.textContent = "Não foi possível baixar. Verifique se o link permite download direto.";
+    if (version === playerVersion) message.textContent = "Não foi possível baixar. Verifique se o link permite download direto ou escolha um arquivo do aparelho.";
   } finally {
     button.disabled = false;
   }
@@ -485,16 +524,20 @@ byId("music").onsubmit = event => {
     frame.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
     frame.allowFullscreen = true;
     player.append(frame);
+    showRecordingMusic("Esta faixa toca durante o treino, mas não entra diretamente no vídeo.", true);
     byId("musicStatus").textContent = "O áudio deste player não é incluído diretamente na gravação. Use um arquivo de áudio para gravar a música.";
   } else if (/\.(mp3|ogg|wav|m4a|aac|flac)$/i.test(url.pathname) && (!native || url.protocol === "https:")) {
     addAudio(url.href, true);
     const download = document.createElement("button");
     download.type = "button";
-    download.textContent = "Baixar áudio";
+    download.textContent = "Baixar e usar na gravação";
     download.onclick = () => downloadAudio(url, download);
     player.append(download);
   }
-  if (!player.childElementCount) byId("musicStatus").textContent = "Este link abre na plataforma de origem.";
+  if (!player.childElementCount) {
+    byId("musicStatus").textContent = "Este link abre na plataforma de origem.";
+    showRecordingMusic("A reprodução fora do Pulso não entra diretamente no vídeo.", true);
+  }
   const link = document.createElement("a");
   link.className = "file";
   link.href = url.href;
@@ -504,6 +547,7 @@ byId("music").onsubmit = event => {
   player.append(link);
 };
 byId("link").oninput = event => event.target.setCustomValidity("");
+byId("recordMusicChoose").onclick = () => byId("audioFile").click();
 byId("audioFile").onchange = event => {
   const file = event.target.files[0];
   if (!file) return;
@@ -519,6 +563,8 @@ byId("background").onchange = event => {
   document.body.style.setProperty("--photo", "url(" + backgroundURL + ")");
 };
 reset();
+
+
 
 
 

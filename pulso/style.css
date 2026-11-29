@@ -86,3 +86,4 @@ p:empty,[hidden]{display:none!important}
 .side input::placeholder{color:#e0eae0}
 .side p,.side .check{color:#e1ebe3}
 .recording-controls{margin-top:10px}
+#recordMusicChoose{margin-top:8px}

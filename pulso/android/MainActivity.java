@@ -6,9 +6,11 @@ import android.app.DownloadManager;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.webkit.*;
@@ -31,6 +33,7 @@ public final class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> chooser;
     private PermissionRequest pending;
+    private volatile long audioDownloadId;
 
     private static boolean local(Uri uri) {
         return "https".equals(uri.getScheme()) && HOST.equals(uri.getHost()) && uri.getPort() == -1;
@@ -51,6 +54,9 @@ public final class MainActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri url = request.getUrl();
                 if (!local(url)) return null;
+                if (url.getPath() != null && url.getPath().startsWith("/downloaded-audio/")) {
+                    return downloadedAudio(url.getLastPathSegment());
+                }
                 String file = url.getLastPathSegment();
                 List<String> files = Arrays.asList("index.html", "style.css", "app.js", "fundo.jpg");
                 List<String> types = Arrays.asList("text/html", "text/css", "application/javascript", "image/jpeg");
@@ -137,30 +143,63 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private WebResourceResponse downloadedAudio(String id) {
+        try {
+            long job = Long.parseLong(id);
+            DownloadManager manager = getSystemService(DownloadManager.class);
+            if (job > 0 && job == audioDownloadId && manager != null) {
+                String mime = manager.getMimeTypeForDownloadedFile(job);
+                if (mime == null) mime = "application/octet-stream";
+                return new WebResourceResponse(mime, null,
+                    new ParcelFileDescriptor.AutoCloseInputStream(manager.openDownloadedFile(job)));
+            }
+        } catch (IOException | RuntimeException ignored) {}
+        return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
+            java.util.Collections.emptyMap(), new java.io.ByteArrayInputStream(new byte[0]));
+    }
+
     public final class VideoStore {
         private Uri entry;
         private OutputStream output;
 
-        @JavascriptInterface public boolean downloadAudio(String token, String source) {
-            if (!bridgeToken.equals(token)) return false;
+        @JavascriptInterface public String downloadAudio(String token, String source) {
+            if (!bridgeToken.equals(token)) return "";
             Uri uri = Uri.parse(source);
             String filename = uri.getLastPathSegment();
-            if (!"https".equals(uri.getScheme()) || uri.getHost() == null || filename == null) return false;
+            if (!"https".equals(uri.getScheme()) || uri.getHost() == null || filename == null) return "";
             String lower = filename.toLowerCase(Locale.ROOT);
             int dot = lower.lastIndexOf('.');
-            if (dot < 0 || !Arrays.asList("mp3", "ogg", "wav", "m4a", "aac", "flac").contains(lower.substring(dot + 1))) return false;
+            if (dot < 0 || !Arrays.asList("mp3", "ogg", "wav", "m4a", "aac", "flac").contains(lower.substring(dot + 1))) return "";
             String destination = "Pulso-" + System.currentTimeMillis() + lower.substring(dot);
             try {
                 DownloadManager manager = getSystemService(DownloadManager.class);
-                if (manager == null) return false;
+                if (manager == null) return "";
                 DownloadManager.Request request = new DownloadManager.Request(uri)
                     .setTitle(destination)
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                     .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, destination);
-                manager.enqueue(request);
-                return true;
+                audioDownloadId = manager.enqueue(request);
+                return Long.toString(audioDownloadId);
             } catch (RuntimeException error) {
-                return false;
+                return "";
+            }
+        }
+
+        @JavascriptInterface public String audioDownloadState(String token, String id) {
+            if (!bridgeToken.equals(token)) return "failed";
+            try {
+                long job = Long.parseLong(id);
+                DownloadManager manager = getSystemService(DownloadManager.class);
+                if (job <= 0 || job != audioDownloadId || manager == null) return "failed";
+                try (Cursor result = manager.query(new DownloadManager.Query().setFilterById(job))) {
+                    if (result == null || !result.moveToFirst()) return "failed";
+                    int state = result.getInt(result.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                    if (state == DownloadManager.STATUS_SUCCESSFUL) return "ready";
+                    if (state == DownloadManager.STATUS_FAILED) return "failed";
+                    return "pending";
+                }
+            } catch (RuntimeException error) {
+                return "failed";
             }
         }
 
@@ -215,6 +254,7 @@ public final class MainActivity extends Activity {
         }
     }
 }
+
 
 
 
