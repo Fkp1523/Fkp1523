@@ -47,6 +47,7 @@ Você pode copiar o arquivo por cabo USB. A importação substitui os registros 
 - Criar compras parceladas e registrar parcelas pagas.
 - Editar e arquivar rendas, contas, compras parceladas e dívidas sem apagar pagamentos antigos.
 - Abater valores diferentes da mesma dívida e ver o saldo restante a cada pagamento.
+- Prever uma fatura ou dívida inteira com **Quitar em um mês**. O saldo em aberto entra no orçamento a partir do mês escolhido, e cada pagamento reduz o que ainda está previsto.
 - Mostrar o progresso de quitação e a evolução mensal do saldo de dívidas.
 - Exportar todos os registros para um arquivo JSON de backup.
 - Restaurar um backup com confirmação antes de substituir os registros atuais.

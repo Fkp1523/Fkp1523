@@ -79,7 +79,7 @@ function drawDashboard(data) {
   const paidBills = data.billTotal - data.openBills;
   const totalExpenses = data.billTotal + data.installmentTotal + data.debtPayments;
   const totals = { billTotal: data.billTotal, openBills: data.openBills, paidBills,
-    debtTotal: data.debtTotal, debtPayments: data.debtPayments, totalExpenses };
+    installmentTotal: data.installmentTotal, debtTotal: data.debtTotal, debtPayments: data.debtPayments, totalExpenses };
   $$('[data-total-amount]').forEach(element => {
     element.textContent = money(totals[element.dataset.totalAmount]);
   });
@@ -89,21 +89,11 @@ function drawDashboard(data) {
   }
   const negative = Number(data.available) < 0;
   $('.balance-card').classList.toggle('is-negative', negative);
-  $('#balanceStatus').textContent = negative ? 'As despesas passam da renda'
-    : Number(data.available) === 0 ? 'A renda cobre as despesas sem sobra' : 'Saldo previsto positivo';
-  const items = [
-    ['Contas do mês', data.billTotal, '▤', `${money(data.openBills)} em aberto`],
-    ['Parcelas do mês', data.installmentTotal, '▦', 'Pagas e ainda previstas'],
-    ['Total das dívidas', data.debtTotal, '◉', `${money(data.debtPayments)} em pagamentos deste mês`],
-    ['Pago neste mês', data.paidThisMonth, '↗', 'Contas, parcelas e abatimentos']
-  ];
-  $('#metrics').innerHTML = items.map(([label, value, icon, note]) => `<article class="metric-card"><div class="metric-top"><span>${label}</span><span class="metric-icon">${icon}</span></div><strong class="metric-value">${money(value)}</strong><div class="metric-note">${esc(note)}</div></article>`).join('');
-  const debts = data.debts.filter(d => Number(d.balance) > 0).slice(0, 4);
+  $('#balanceStatus').textContent = negative ? 'Vai faltar'
+    : Number(data.available) === 0 ? 'Saldo zerado' : 'Vai sobrar';
   drawDebtTrend(data.debtTrend);
-  $('#debtProgress').innerHTML = debts.length ? debts.map(debtProgressCard).join('') : empty('Cadastre uma dívida para acompanhar quanto falta quitar.');
   const bills = data.bills.filter(bill => !bill.payment_id).slice(0, 5);
   $('#upcomingBills').innerHTML = bills.length ? bills.map(compactBill).join('') : empty('Nenhuma conta em aberto neste mês.');
-  $('#recentHistory').innerHTML = data.history.length ? data.history.slice(0, 4).map(compactHistory).join('') : empty('Os pagamentos e abatimentos aparecerão aqui.');
   const paidInstallments = new Set(data.paidInstallmentIds ?? []);
   drawIncomes(data.incomes); drawBills(data.bills); drawInstallments(data.installments, paidInstallments); drawDebts(data.debts); drawHistory(data.history);
   drawReminders(data.bills);
@@ -178,11 +168,6 @@ async function enableReminders() {
     if (dashboard) drawReminders(dashboard.bills);
   } catch { showToast('Não foi possível ativar notificações neste navegador.'); }
 }
-function debtProgressCard(d) {
-  const orig = Number(d.original_amount), balance = Number(d.balance);
-  const pct = orig > 0 ? Math.max(0, Math.min(100, ((orig - balance) / orig) * 100)) : 0;
-  return `<div class="debt-progress-item"><div class="debt-row"><span class="debt-name">${esc(d.name)}</span><span class="debt-balance">${money(balance)}</span></div><div class="debt-caption">${esc(d.creditor || 'Saldo restante')} · ${pct.toFixed(0)}% quitado</div><div class="progress-track"><i style="width:${pct}%"></i></div></div>`;
-}
 function drawDebtTrend(points) {
   const host = $('#debtTrend');
   if (!points?.length || points.every(point => Number(point.balance) === 0)) { host.innerHTML = '<div class="trend-empty">Cadastre uma dívida e registre abatimentos para ver a evolução.</div>'; return; }
@@ -199,10 +184,6 @@ function drawDebtTrend(points) {
 function compactBill(b) {
   const description = b.name === b.category ? billDueLabel(b) : `${esc(b.category)} · ${billDueLabel(b)}`;
   return `<div class="compact-row"><span class="row-icon">${icons[b.category] || '✦'}</span><div class="row-copy"><div class="row-title">${esc(b.name)}</div><div class="row-sub">${description}</div></div><div class="row-right"><div class="row-amount">${money(b.expected_amount)}</div><div class="row-state ${b.payment_id ? 'paid' : ''}">${b.payment_id ? 'Paga' : 'Em aberto'}</div></div></div>`;
-}
-function compactHistory(h) {
-  const isIncome = h.kind === 'income';
-  return `<div class="compact-row"><span class="row-icon">${h.kind === 'debt' ? '◉' : h.kind === 'bill' ? '▤' : h.kind === 'income' ? '＋' : '▦'}</span><div class="row-copy"><div class="row-title">${esc(h.label)}</div><div class="row-sub">${fmtDate(h.happened_on)} · ${kindLabel(h.kind)}</div></div><div class="row-right"><div class="row-amount">${isIncome ? '+' : '−'} ${money(h.amount)}</div></div></div>`;
 }
 function kindLabel(kind) { return ({ income: 'Renda recebida', bill: 'Conta paga', installment: 'Parcela paga', debt: 'Abatimento de dívida' })[kind] || kind; }
 function drawIncomes(rows) {
@@ -233,7 +214,8 @@ function drawDebts(debts) {
   $('#debtSummary').innerHTML = summary.map(([label, value, icon]) => `<article class="metric-card"><div class="metric-top">${label}<span class="metric-icon">${icon}</span></div><strong class="metric-value">${label === 'Dívidas abertas' ? value : money(value)}</strong><div class="metric-note">${label === 'Já abatido' && original ? `${(100 * paid / original).toFixed(0)}% do valor inicial` : 'Somando seus registros'}</div></article>`).join('');
   $('#debtsList').innerHTML = openDebts.length ? openDebts.map(d => {
     const pct = Number(d.original_amount) ? Math.max(0, Math.min(100, (1 - Number(d.balance) / Number(d.original_amount)) * 100)) : 0;
-    const monthly = Number(d.monthly_payment) > 0 ? `${money(d.monthly_payment)} por mês` : 'Pagamentos avulsos';
+    const monthly = d.payoff_month ? `Quitação prevista para ${esc(monthLabel(d.payoff_month))}`
+      : Number(d.monthly_payment) > 0 ? `${money(d.monthly_payment)} por mês` : 'Pagamentos avulsos';
     return `<article class="record-card"><div class="record-main"><span class="record-icon">◉</span><div><div class="record-name">${esc(d.name)}</div><div class="record-detail">${esc(d.creditor || 'Credor não informado')} · ${pct.toFixed(0)}% quitado · inicial ${money(d.original_amount)}</div><div class="record-detail">${monthly}</div><div class="progress-mini"><i style="width:${pct}%"></i></div></div></div><div class="record-end"><span class="record-amount">${money(d.balance)}<div class="record-detail">saldo restante</div></span><div class="record-actions"><button class="small-button" data-pay-debt="${d.id}">Abater</button><button class="small-button" data-edit-debt="${d.id}">Editar</button><button class="small-button" data-delete-debt="${d.id}">Excluir</button></div></div></article>`;
   }).join('') : empty('Nenhuma dívida em aberto.');
 }
@@ -268,7 +250,7 @@ function openModal(type, record = null) {
   const r = record || {};
   $('#modalTitle').textContent = title;
   let fields = '';
-  if (type === 'income') fields = input('description','Descrição','text',{value:r.description,placeholder:'Ex.: salário'}) + input('amount','Valor recebido','number',{min:'0.01',step:'0.01',value:r.amount,placeholder:'0,00'}) + input('received_on','Data do recebimento','date',{value:r.received_on || dateForSelectedMonth()}) + input('note','Observação (opcional)','text',{required:false,full:true,value:r.note});
+  if (type === 'income') fields = input('description','Descrição','text',{value:r.description,placeholder:'Ex.: salário, 13º ou férias'}) + input('amount','Valor','number',{min:'0.01',step:'0.01',value:r.amount,placeholder:'0,00'}) + input('received_on','Data do recebimento','date',{value:r.received_on || dateForSelectedMonth()}) + input('note','Observação (opcional)','text',{required:false,full:true,value:r.note});
   if (type === 'bill') {
     fields = input('category','Tipo de conta','select',{value:r.category || 'Água',options:['Água','Luz','Internet','Celular','Moradia','Transporte','Saúde','Educação','Cartão','Outros']})
       + input('name','Identificação (opcional)','text',{required:false,value:r.name === r.category ? '' : r.name,placeholder:'Ex.: CPFL, se quiser diferenciar'})
@@ -276,19 +258,52 @@ function openModal(type, record = null) {
       + input('due_day','Dia do vencimento','number',{min:'1',max:'31',value:r.due_day,placeholder:'10'})
       + input('frequency','Frequência','select',{value:isOneTimeBill(r) ? 'Uma vez' : 'Todo mês',options:['Todo mês','Uma vez']})
       + input('started_month','Começa em','month',{required:false,value:record ? r.started_month : selectedMonth,placeholder:'AAAA-MM'})
-      + '<p class="form-help full">Uma conta mensal volta no mês seguinte. Uma conta avulsa fica em aberto até ser paga.</p>';
+      + '<p class="form-help full">Use Uma vez para a fatura deste mês.</p>';
   }
   if (type === 'installment') fields = input('name','Nome da compra','text',{value:r.name,placeholder:'Ex.: Geladeira'}) + input('store','Loja ou cartão (opcional)','text',{required:false,value:r.store}) + input('amount','Valor da parcela','number',{min:'0.01',step:'0.01',value:r.amount,placeholder:'0,00'}) + input('total','Número de parcelas','number',{min:'1',value:r.total,placeholder:'10'}) + input('paid','Parcelas já pagas','number',{min:'0',value:r.paid ?? 0}) + input('started_month','Começa em','month',{value:r.started_month || selectedMonth});
-  if (type === 'debt') fields = input('name','Nome da dívida','text',{value:r.name,placeholder:'Ex.: Empréstimo pessoal'}) + input('creditor','Banco ou credor (opcional)','text',{required:false,value:r.creditor}) + input('original_amount','Valor original da dívida','number',{min:'0.01',step:'0.01',value:r.original_amount,placeholder:'30000,00'}) + input('balance','Saldo que falta pagar','number',{min:'0',step:'0.01',value:r.balance,placeholder:'30000,00'}) + `<p class="form-help full">O valor original fica registrado. Cada abatimento reduz o saldo, mesmo que os pagamentos tenham valores diferentes.</p>` + input('monthly_payment','Parcela mensal (opcional)','number',{required:false,min:'0',step:'0.01',value:r.monthly_payment,placeholder:'0,00'}) + input('due_day','Dia de vencimento (opcional)','number',{required:false,min:'1',max:'31',value:r.due_day}) + input('note','Anotação (opcional)','textarea',{required:false,full:true,value:r.note});
+  if (type === 'debt') {
+    const paymentPlan = r.payoff_month ? 'Quitar em um mês' : Number(r.monthly_payment) > 0 ? 'Parcela mensal' : 'Valor variável';
+    const details = input('balance','Saldo atual','number',{required:false,min:'0',step:'0.01',value:r.balance,placeholder:'Use se já pagou uma parte'})
+      + input('creditor','Banco ou credor','text',{required:false,value:r.creditor})
+      + input('due_day','Dia de vencimento','number',{required:false,min:'1',max:'31',value:r.due_day})
+      + input('note','Anotação','textarea',{required:false,full:true,value:r.note});
+    fields = input('name','Nome da dívida','text',{value:r.name,placeholder:'Ex.: Fatura do cartão'})
+      + input('original_amount','Valor total','number',{min:'0.01',step:'0.01',value:r.original_amount,placeholder:'0,00'})
+      + input('payment_plan','Como vai pagar?','select',{value:paymentPlan,options:['Valor variável','Parcela mensal','Quitar em um mês']})
+      + input('monthly_payment','Valor por mês','number',{min:'0.01',step:'0.01',value:r.monthly_payment || '',placeholder:'0,00'})
+      + input('payoff_month','Mês para quitar','month',{value:r.payoff_month,placeholder:'AAAA-MM'})
+      + '<p class="form-help full" id="debtPlanHelp"></p>'
+      + `<details class="debt-options full"><summary>Mais detalhes</summary><div class="form-fields">${details}</div></details>`;
+  }
   if (type === 'payBill') fields = input('amount','Valor pago','number',{min:'0.01',step:'0.01',value:record.expected_amount}) + input('paid_on','Data do pagamento','date',{value:dateForSelectedMonth()}) + input('note','Observação (opcional)','text',{required:false,full:true});
   if (type === 'payInstallment') fields = input('paid_on','Data do pagamento','date',{value:dateForSelectedMonth()}) + input('note','Observação (opcional)','text',{required:false,full:true});
   if (type === 'payDebt') fields = input('amount','Valor deste pagamento','number',{min:'0.01',max:record.balance,step:'0.01',placeholder:`Até ${money(record.balance)}`}) + `<div class="payment-preview full" id="debtPaymentPreview">Saldo restante após pagar <strong>${money(record.balance)}</strong></div>` + input('paid_on','Data do pagamento','date',{value:dateForSelectedMonth()}) + input('note','Observação (opcional)','text',{required:false,full:true});
   $('#formFields').innerHTML = fields;
   $('#modalBackdrop').hidden = false;
+  if (type === 'bill' && !record) {
+    const category = $('#f-category'), frequency = $('#f-frequency');
+    let frequencyChosen = false;
+    frequency.addEventListener('change', () => { frequencyChosen = true; });
+    category.addEventListener('change', () => {
+      if (!frequencyChosen) frequency.value = category.value === 'Cartão' ? 'Uma vez' : 'Todo mês';
+    });
+  }
   if (type === 'debt') {
     const original = $('#f-original_amount'), balance = $('#f-balance');
+    if (record) balance.dataset.touched = '1';
     original.addEventListener('input', () => { if (!balance.dataset.touched) balance.value = original.value; });
     balance.addEventListener('input', () => { balance.dataset.touched = '1'; });
+    const plan = $('#f-payment_plan'), monthly = $('#f-monthly_payment'), payoff = $('#f-payoff_month');
+    const updatePlan = () => {
+      const wantsMonthly = plan.value === 'Parcela mensal', wantsPayoff = plan.value === 'Quitar em um mês';
+      monthly.closest('.field').hidden = monthly.disabled = !wantsMonthly;
+      payoff.closest('.field').hidden = payoff.disabled = !wantsPayoff;
+      if (wantsPayoff && !payoff.value) payoff.value = selectedMonth;
+      $('#debtPlanHelp').textContent = wantsPayoff ? 'O saldo inteiro entra nesse mês. Cadastre cada despesa uma vez.'
+        : wantsMonthly ? 'Este valor entra na previsão de cada mês.' : 'Use Abater quando registrar um pagamento.';
+    };
+    plan.addEventListener('change', updatePlan);
+    updatePlan();
   }
   if (type === 'payDebt') {
     const amount = $('#f-amount'), preview = $('#debtPaymentPreview');
@@ -311,7 +326,12 @@ async function submitRecord(values) {
     return api(record ? `/api/bills/${record.id}` : '/api/bills', { method:record ? 'PATCH' : 'POST', body:JSON.stringify(body) });
   }
   if (type === 'installment') return api(record ? `/api/installments/${record.id}` : '/api/installments', { method:record ? 'PATCH' : 'POST', body:JSON.stringify(body) });
-  if (type === 'debt') return api(record ? `/api/debts/${record.id}` : '/api/debts', { method:record ? 'PATCH' : 'POST', body:JSON.stringify(body) });
+  if (type === 'debt') {
+    if (body.payment_plan !== 'Parcela mensal') body.monthly_payment = body.payment_plan === 'Quitar em um mês' && record?.payoff_month ? record.monthly_payment : 0;
+    if (body.payment_plan !== 'Quitar em um mês') body.payoff_month = null;
+    delete body.payment_plan;
+    return api(record ? `/api/debts/${record.id}` : '/api/debts', { method:record ? 'PATCH' : 'POST', body:JSON.stringify(body) });
+  }
   if (type === 'payBill') return api(`/api/bills/${record.id}/payments`, { method:'POST', body:JSON.stringify(body) });
   if (type === 'payInstallment') return api(`/api/installments/${record.id}/payments`, { method:'POST', body:JSON.stringify(body) });
   if (type === 'payDebt') return api(`/api/debts/${record.id}/payments`, { method:'POST', body:JSON.stringify(body) });
@@ -405,7 +425,6 @@ $('#recordForm').addEventListener('submit', async event => {
 });
 $('#monthSelect').addEventListener('change', event => chooseMonth(event.target.value));
 window.setInterval(() => { if (!document.hidden) loadDashboard(); }, 30 * 60 * 1000);
-$('#todayLabel').textContent = new Date().toLocaleDateString('pt-BR', { weekday:'long', day:'numeric', month:'long' }).toUpperCase();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('./sw.js').catch(() => {});
 function showAuth(setup) {
   needsFirstSetup = setup;

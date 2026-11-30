@@ -31,7 +31,7 @@ const pool = mysql.createPool({
 
 const asyncRoute = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const monthOK = value => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(value || ''));
-const billMonthOK = value => value == null || value === '' || (typeof value === 'string' && monthOK(value));
+const optionalMonthOK = value => value == null || value === '' || (typeof value === 'string' && monthOK(value));
 const billFrequencyOK = value => value === undefined || [0, 1, '0', '1', false, true].includes(value);
 const positive = value => Number.isFinite(Number(value)) && Number(value) > 0;
 const dateOK = value => /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''));
@@ -41,16 +41,20 @@ const sessionDurationMs = 7 * 24 * 60 * 60 * 1000;
 const loginAttempts = new Map();
 const hashToken = token => createHash('sha256').update(token).digest('hex');
 
-let billSchemaReady;
-function ensureBillSchema() {
-  if (!billSchemaReady) {
-    billSchemaReady = (async () => {
-      const [columns] = await pool.query("SHOW COLUMNS FROM bills WHERE Field IN ('started_month', 'recurring')");
+let financeSchemaReady;
+function ensureFinanceSchema() {
+  if (!financeSchemaReady) {
+    financeSchemaReady = (async () => {
+      const [[billColumns], [debtColumns]] = await Promise.all([
+        pool.query("SHOW COLUMNS FROM bills WHERE Field IN ('started_month', 'recurring')"),
+        pool.query("SHOW COLUMNS FROM debts WHERE Field = 'payoff_month'")
+      ]);
       const additions = [
-        ['started_month', 'ALTER TABLE bills ADD COLUMN started_month CHAR(7) NULL DEFAULT NULL'],
-        ['recurring', 'ALTER TABLE bills ADD COLUMN recurring TINYINT UNSIGNED NOT NULL DEFAULT 1']
+        [billColumns, 'started_month', 'ALTER TABLE bills ADD COLUMN started_month CHAR(7) NULL DEFAULT NULL'],
+        [billColumns, 'recurring', 'ALTER TABLE bills ADD COLUMN recurring TINYINT UNSIGNED NOT NULL DEFAULT 1'],
+        [debtColumns, 'payoff_month', 'ALTER TABLE debts ADD COLUMN payoff_month CHAR(7) NULL DEFAULT NULL']
       ];
-      for (const [name, sql] of additions) {
+      for (const [columns, name, sql] of additions) {
         if (columns.some(column => column.Field === name)) continue;
         try {
           await pool.query(sql);
@@ -60,11 +64,11 @@ function ensureBillSchema() {
         }
       }
     })().catch(error => {
-      billSchemaReady = undefined;
+      financeSchemaReady = undefined;
       throw error;
     });
   }
-  return billSchemaReady;
+  return financeSchemaReady;
 }
 
 function readCookie(req, name) {
@@ -145,15 +149,15 @@ app.use('/api', asyncRoute(async (req, res, next) => {
   const [sessions] = await pool.query(`SELECT u.id,u.username FROM app_sessions s JOIN app_users u ON u.id=s.user_id
     WHERE s.token_hash=? AND s.expires_at>NOW() LIMIT 1`, [hashToken(token)]);
   if (!sessions.length) { clearCookie(res); return res.status(401).json({ error: 'Sua sessão expirou. Entre novamente.' }); }
-  await ensureBillSchema();
+  await ensureFinanceSchema();
   req.user = sessions[0];
   next();
 }));
 
 app.get('/api/health', asyncRoute(async (_req, res) => {
   await pool.query('SELECT 1');
-  await ensureBillSchema();
-  res.json({ ok: true, database: 'connected', monthlyBudget: true, periodSummary: true });
+  await ensureFinanceSchema();
+  res.json({ ok: true, database: 'connected', monthlyBudget: true, periodSummary: true, payoffPlanning: true });
 }));
 
 app.get('/api/dashboard', asyncRoute(async (req, res) => {
@@ -250,7 +254,7 @@ app.delete('/api/incomes/:id', asyncRoute(async (req, res) => {
 app.post('/api/bills', asyncRoute(async (req, res) => {
   const { name, category = 'Outros', expected_amount, due_day, started_month, recurring = 1 } = req.body;
   if (!String(name || '').trim() || !positive(expected_amount) || !Number.isInteger(Number(due_day)) || due_day < 1 || due_day > 31) return res.status(400).json({ error: 'Confira o nome, valor e dia de vencimento.' });
-  if (!billMonthOK(started_month)) return res.status(400).json({ error: 'Mês de início inválido. Use AAAA-MM.' });
+  if (!optionalMonthOK(started_month)) return res.status(400).json({ error: 'Mês de início inválido. Use AAAA-MM.' });
   if (!billFrequencyOK(recurring)) return res.status(400).json({ error: 'Escolha se a conta é mensal ou avulsa.' });
   const [result] = await pool.query('INSERT INTO bills (name, category, expected_amount, due_day, started_month, recurring) VALUES (?,?,?,?,?,?)',
     [String(name).trim(), category, expected_amount, due_day, started_month || null, Number(recurring)]);
@@ -265,7 +269,7 @@ async function hasBillPayment(connection, billId) {
 app.patch('/api/bills/:id', asyncRoute(async (req, res) => {
   const { name, category = 'Outros', expected_amount, due_day, started_month, recurring } = req.body;
   if (!String(name || '').trim() || !positive(expected_amount) || !Number.isInteger(Number(due_day)) || due_day < 1 || due_day > 31) return res.status(400).json({ error: 'Confira o nome, valor e dia de vencimento.' });
-  if (!billMonthOK(started_month)) return res.status(400).json({ error: 'Mês de início inválido. Use AAAA-MM.' });
+  if (!optionalMonthOK(started_month)) return res.status(400).json({ error: 'Mês de início inválido. Use AAAA-MM.' });
   if (!billFrequencyOK(recurring)) return res.status(400).json({ error: 'Escolha se a conta é mensal ou avulsa.' });
   const connection = await pool.getConnection();
   try {
@@ -379,22 +383,27 @@ function debtValues(body) {
   if (!name || !positive(original) || !Number.isFinite(balance) || balance < 0 || balance > original ||
       !Number.isFinite(monthly) || monthly < 0 ||
       (dueDay !== null && (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31))) return null;
-  return { name, creditor, original, balance, monthly, dueDay, note };
+  return { name, creditor, original, balance, monthly, dueDay, payoffMonth: body.payoff_month || null, note };
 }
 
 app.post('/api/debts', asyncRoute(async (req, res) => {
+  if (!optionalMonthOK(req.body.payoff_month)) return res.status(400).json({ error: 'Informe o mês de quitação no formato AAAA-MM.' });
   const debt = debtValues(req.body);
   if (!debt) return res.status(400).json({ error: 'Confira o nome, os valores e o dia de vencimento da dívida.' });
-  const { name, creditor, original, balance, monthly, dueDay, note } = debt;
-  const [result] = await pool.query('INSERT INTO debts (name,creditor,original_amount,starting_balance,balance,monthly_payment,due_day,note) VALUES (?,?,?,?,?,?,?,?)', [name, creditor, original, balance, balance, monthly, dueDay, note]);
+  const { name, creditor, original, balance, monthly, dueDay, payoffMonth, note } = debt;
+  const [result] = await pool.query(`INSERT INTO debts (name,creditor,original_amount,starting_balance,balance,monthly_payment,due_day,payoff_month,note)
+    VALUES (?,?,?,?,?,?,?,?,?)`, [name, creditor, original, balance, balance, monthly, dueDay, payoffMonth, note]);
   res.status(201).json({ id: result.insertId });
 }));
 
 app.patch('/api/debts/:id', asyncRoute(async (req, res) => {
+  if (!optionalMonthOK(req.body.payoff_month)) return res.status(400).json({ error: 'Informe o mês de quitação no formato AAAA-MM.' });
   const debt = debtValues(req.body);
   if (!debt) return res.status(400).json({ error: 'Confira o nome, os valores e o dia de vencimento da dívida.' });
-  const { name, creditor, original, balance, monthly, dueDay, note } = debt;
-  const [result] = await pool.query('UPDATE debts SET name=?,creditor=?,original_amount=?,balance=?,monthly_payment=?,due_day=?,note=? WHERE id=? AND active=1', [name, creditor, original, balance, monthly, dueDay, note, req.params.id]);
+  const { name, creditor, original, balance, monthly, dueDay, payoffMonth, note } = debt;
+  const [result] = await pool.query(`UPDATE debts SET name=?,creditor=?,original_amount=?,balance=?,monthly_payment=?,due_day=?,
+    payoff_month=IF(?, ?, payoff_month),note=? WHERE id=? AND active=1`,
+    [name, creditor, original, balance, monthly, dueDay, req.body.payoff_month !== undefined, payoffMonth, note, req.params.id]);
   if (!result.affectedRows) return res.status(404).json({ error: 'Dívida não encontrada.' });
   res.json({ ok: true });
 }));
@@ -452,12 +461,16 @@ app.post('/api/backup/restore', asyncRoute(async (req, res) => {
   if (req.body?.version !== 1 || !data || requiredCollections.some(key => !Array.isArray(data[key])) || requiredCollections.some(key => data[key].length > 20000)) {
     return res.status(400).json({ error: 'Arquivo de backup inválido ou grande demais.' });
   }
-  if (data.bills.some(bill => !bill || typeof bill !== 'object' || !billMonthOK(bill.started_month))) {
+  if (data.bills.some(bill => !bill || typeof bill !== 'object' || !optionalMonthOK(bill.started_month))) {
     return res.status(400).json({ error: 'O backup contém uma conta com mês de início inválido.' });
   }
   if (data.bills.some(bill => !billFrequencyOK(bill.recurring))) {
     return res.status(400).json({ error: 'O backup contém uma conta com frequência inválida.' });
   }
+  if (data.debts.some(debt => !debt || typeof debt !== 'object' || !optionalMonthOK(debt.payoff_month))) {
+    return res.status(400).json({ error: 'O backup contém uma dívida com mês de quitação inválido.' });
+  }
+  const debts = data.debts.map(debt => ({ ...debt, payoff_month: debt.payoff_month || null }));
   const bills = data.bills.map(bill => ({
     ...bill, started_month: bill.started_month || null, recurring: Number(bill.recurring ?? 1)
   }));
@@ -488,7 +501,7 @@ app.post('/api/backup/restore', asyncRoute(async (req, res) => {
     await insertRows('bills',['id','name','category','expected_amount','due_day','started_month','recurring','active','created_at'],bills);
     await insertRows('bill_payments',['id','bill_id','period','amount','paid_on','note','created_at'],data.billPayments);
     await insertRows('installments',['id','name','store','amount','total','paid','started_month','active','created_at'],data.installments);
-    await insertRows('debts',['id','name','creditor','original_amount','starting_balance','balance','monthly_payment','due_day','note','active','created_at'],data.debts);
+    await insertRows('debts',['id','name','creditor','original_amount','starting_balance','balance','monthly_payment','due_day','payoff_month','note','active','created_at'],debts);
     await insertRows('transactions',['id','kind','item_id','label','amount','happened_on','period','note','remaining_after','active','created_at'],data.transactions);
     await connection.commit();
     res.json({ ok: true });

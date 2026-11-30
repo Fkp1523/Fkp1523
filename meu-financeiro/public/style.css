@@ -35,3 +35,142 @@
 .month-completion strong{color:var(--mint);font-size:13px}
 .month-completion p{margin:4px 0 0;color:var(--muted);font-size:11px}
 @media(max-width:520px){.balance-bottom{flex-wrap:wrap}.balance-month-totals{width:100%}.balance-month-totals .balance-income{text-align:left}}
+
+.overview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 15px;
+}
+
+#page-inicio .balance-card {
+  min-height: 0;
+}
+
+#page-inicio .balance-status,
+#page-inicio .balance-income {
+  font-size: 12px;
+}
+
+#page-inicio .balance-income b {
+  font-size: 14px;
+}
+
+.overview-breakdown,
+.overview-debt-total,
+.overview-bills,
+.debt-evolution {
+  margin-bottom: 12px;
+}
+
+.overview-breakdown h3,
+.overview-debt-total h3,
+.overview-bills h3 {
+  margin: 0;
+  font: 700 15px Manrope, sans-serif;
+}
+
+.overview-breakdown dl {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+.overview-breakdown dt,
+.overview-breakdown dd {
+  padding: 4px 0;
+}
+
+.overview-breakdown dt {
+  min-width: 0;
+  color: var(--muted);
+}
+
+.overview-breakdown dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.overview-breakdown .balance-hint {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.overview-breakdown dd,
+.overview-debt-total strong,
+.overview-bills .row-amount {
+  font-variant-numeric: tabular-nums;
+}
+
+.overview-debt-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+}
+
+.overview-debt-total strong {
+  display: block;
+  margin-top: 5px;
+  color: var(--text);
+  font: 700 16px Manrope, sans-serif;
+  white-space: nowrap;
+}
+
+.overview-debt-total .link-button,
+.overview-bills .link-button {
+  font-size: 12px;
+}
+
+.overview-bills .compact-row {
+  padding: 12px 0;
+}
+
+.overview-bills .row-title,
+.overview-bills .row-amount {
+  font-size: 12px;
+}
+
+.overview-bills .row-sub,
+.overview-bills .row-state {
+  font-size: 11px;
+}
+
+.debt-evolution > summary,
+.debt-options > summary {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.debt-evolution[open] > summary,
+.debt-options[open] > summary {
+  margin-bottom: 13px;
+}
+
+.debt-options.full {
+  grid-column: 1 / -1;
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+}
+
+.field[hidden] {
+  display: none;
+}
+
+.bill-filter {
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+
+@media (max-width: 520px) {
+  .overview-actions .button {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+}

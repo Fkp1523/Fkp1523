@@ -157,6 +157,7 @@
       return {
         name: field(body.name, 120, true), creditor: field(body.creditor, 120),
         original_amount: original, balance, monthly_payment: amount(body.monthly_payment || 0, 0),
+        payoff_month: body.payoff_month == null || body.payoff_month === '' ? null : month(body.payoff_month),
         due_day: body.due_day ? integer(body.due_day, 1, 31) : null, note: field(body.note, 500)
       };
     },
@@ -245,7 +246,7 @@
       name, data[table].map(row => ({
         ...row,
         created_at: row.created_at || defaultCreatedAt(row),
-        ...(table === 'debts' ? { monthly_payment: Number(row.monthly_payment || 0) } : {}),
+        ...(table === 'debts' ? { monthly_payment: Number(row.monthly_payment || 0), payoff_month: row.payoff_month ?? null } : {}),
         ...(table === 'bills' ? { started_month: row.started_month ?? null, recurring: row.recurring ?? 1 } : {})
       }))
     ]));
@@ -264,6 +265,7 @@
       }
     }
     if (collection === 'debts') {
+      if (item && body.payoff_month === undefined) values.payoff_month = item.payoff_month ?? null;
       const historicalPaid = item ? sum(active(data.transactions).filter(row => (
         row.kind === 'debt' && String(row.item_id) === id
       )), 'amount') : 0;

@@ -23,11 +23,13 @@ function calculateMonthlyBudget({ month, income, bills, installments, debts, pay
     'amount'
   );
   const debtPending = debts.reduce((total, debt) => {
+    const balance = Math.max(0, cents(debt.balance));
+    if (debt.payoff_month && debt.payoff_month <= month) return total + balance;
     const createdMonth = String(debt.created_at || '').slice(0, 7);
     if (createdMonth && createdMonth > month) return total;
     const paidOnDebt = debtPaymentsById.get(String(debt.id)) || 0;
     const expected = Math.max(0, cents(debt.monthly_payment) - paidOnDebt);
-    return total + Math.min(Math.max(0, cents(debt.balance)), expected);
+    return total + Math.min(balance, expected);
   }, 0);
   const paidThisMonth = paid.bill + paid.installment + paid.debt;
   const remainingExpenses = openBills + installmentPending + debtPending;

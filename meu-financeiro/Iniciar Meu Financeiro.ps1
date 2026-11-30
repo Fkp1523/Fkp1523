@@ -13,7 +13,7 @@ function Get-FinanceiroHealth {
 
 function Test-FinanceiroReady {
   $health = Get-FinanceiroHealth
-  return ($health.ok -and $health.database -eq 'connected' -and $health.periodSummary)
+  return ($health.ok -and $health.database -eq 'connected' -and $health.payoffPlanning)
 }
 
 foreach ($candidatePort in 3010..3012) {
@@ -21,7 +21,7 @@ foreach ($candidatePort in 3010..3012) {
   $desktopPort = $candidatePort
   $appUrl = "http://127.0.0.1:$desktopPort"
   $runningApp = Get-FinanceiroHealth
-  if (-not $runningApp.ok -or $runningApp.periodSummary) { break }
+  if (-not $runningApp.ok -or $runningApp.payoffPlanning) { break }
 }
 
 if (-not (Test-FinanceiroReady)) {
